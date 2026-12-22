@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Windows Cred Sync" Manufacturer="Clutch Industries"
+           Language="1033" Version="$(var.Version)" UpgradeCode="C7B6BC0B-8912-4191-B80D-9F857869082B">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"/>
+    <MediaTemplate EmbedCab="yes"/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Windows Cred Sync is already installed."/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/clutchindustries/windows-cred-sync"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="Programs" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="Windows Cred Sync">
+            <Component Id="Application" Guid="E71BBC27-AC62-4881-B6AB-1C1822DBAC33" Win64="yes">
+              <File Id="AppExe" Source="publish/WindowsCredSync.exe"/>
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Windows Cred Sync"
+                        Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER"/>
+              <RegistryValue Root="HKCU" Key="Software\Clutch Industries\Windows Cred Sync"
+                             Name="InstallPath" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
+              <RemoveFolder Id="InstallDirectory" On="uninstall"/>
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Main" Title="Windows Cred Sync" Level="1">
+      <ComponentRef Id="Application"/>
+    </Feature>
+
+    <CustomAction Id="RemoveStartupEntry" FileKey="AppExe" ExeCommand="--uninstall"
+                  Execute="deferred" Impersonate="yes" Return="ignore"/>
+    <InstallExecuteSequence>
+      <Custom Action="RemoveStartupEntry" After="RemoveShortcuts">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

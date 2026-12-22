@@ -1,0 +1,145 @@
+<Window x:Class="WindowsCredSync.SettingsWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="clr-namespace:WindowsCredSync"
+    Title="Windows Cred Sync" Width="930" Height="790" MinWidth="760" MinHeight="580"
+    Background="#F3F6F9" Foreground="{StaticResource Ink}" WindowStartupLocation="CenterScreen">
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#DAE3EA" BorderThickness="0,1,0,0" Padding="20,14">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="Cancel" Click="Cancel" Padding="16,7" Margin="8,0"/>
+                    <Button x:Name="SaveButton" Content="Save and apply" Style="{StaticResource Primary}" Click="Save"/>
+                </StackPanel>
+                <StackPanel>
+                    <CheckBox Content="Start at Windows sign-in" IsChecked="{Binding StartAtLogon}"/>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0" Text="Mapping drives restarts Explorer and may close folder windows."/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <Border DockPanel.Dock="Top" Padding="22,16" Background="#172D42">
+            <StackPanel>
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" FontSize="13">
+                        <Hyperlink Foreground="#A8DCD7" NavigateUri="https://github.com/clutchindustries/windows-cred-sync"
+                                   RequestNavigate="OpenRepository">View on GitHub</Hyperlink>
+                    </TextBlock>
+                    <TextBlock Foreground="#A8DCD7" FontSize="12" FontWeight="SemiBold">
+                        WINDOWS CRED SYNC  <Run x:Name="BuildVersion"/>
+                    </TextBlock>
+                </DockPanel>
+                <TextBlock x:Name="Status" Foreground="White" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="Details" Foreground="#E0EBF2" FontSize="13" TextWrapping="Wrap"/>
+                </ScrollViewer>
+                <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" Height="3" Margin="0,8,0,0"/>
+            </StackPanel>
+        </Border>
+        <Border DockPanel.Dock="Left" Width="202" Background="#E8EFF4" Padding="14,18">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Hosts" Style="{StaticResource Heading}" Margin="6,0,0,12"/>
+                <Button DockPanel.Dock="Bottom" Content="+  Add host" HorizontalAlignment="Stretch" Click="AddHost"/>
+                <ListBox x:Name="Hosts" ItemsSource="{Binding Hosts}" BorderThickness="0" Background="Transparent"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="HostChanged" Margin="0,0,0,12">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="2,6" ToolTip="{Binding Name}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="{Binding Name}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Name}" Value="">
+                                                <Setter Property="Text" Value="New host"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+        <Grid>
+            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="Add a host to configure a connection."/>
+            <ScrollViewer x:Name="Editor" Background="#F3F6F9" Padding="18" VerticalScrollBarVisibility="Auto"
+                          DataContext="{Binding SelectedItem, ElementName=Hosts}">
+                <StackPanel>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,10">
+                                <Button DockPanel.Dock="Right" Content="Remove host" Click="RemoveHost"/>
+                                <TextBlock Text="Host verification" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <UniformGrid Columns="2">
+                                <StackPanel Margin="0,0,8,0">
+                                    <TextBlock Text="Computer name" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="HostName" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="253"/>
+                                </StackPanel>
+                                <StackPanel Margin="8,0,0,0">
+                                    <TextBlock Text="Expected IPv4 address" Margin="0,0,0,4"/>
+                                    <TextBox Text="{Binding ExpectedIp, UpdateSourceTrigger=PropertyChanged}" MaxLength="15"/>
+                                </StackPanel>
+                            </UniformGrid>
+                            <CheckBox Content="Also verify NetBIOS resolution" IsChecked="{Binding CheckNetBios}" Margin="0,8,0,0"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="Use a short name for NetBIOS. Windows must resolve the name to the expected IP before credentials or drives are applied."/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="+  Credential" Click="AddLogin"/>
+                                <TextBlock Text="Credentials" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Hint}" Text="Each entry replaces the matching Credential Manager target when applied. Without an SMB entry, drives use Windows defaults."/>
+                            <ItemsControl ItemsSource="{Binding Logins}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,8,0,0">
+                                            <Button DockPanel.Dock="Right" Content="Remove" Click="RemoveLogin"/>
+                                            <Button DockPanel.Dock="Right" Content="Edit" Click="EditLogin" Margin="8,0"/>
+                                            <StackPanel>
+                                                <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding Service, Mode=OneWay}"/>  <Run Text="{Binding Target, Mode=OneWay}"/>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Username}" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="+  Drive" Click="AddDrive"/>
+                                <TextBlock Text="Network drives" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Hint}" Text="Choose a letter and enter a share or subfolder, for example Data\Reports."/>
+                            <ItemsControl ItemsSource="{Binding Shares}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,6,0,0">
+                                            <ComboBox DockPanel.Dock="Left" Width="70" ItemsSource="{x:Static local:SettingsWindow.Letters}" SelectedItem="{Binding Drive}"/>
+                                            <Button DockPanel.Dock="Right" Content="Remove" Click="RemoveDrive"/>
+                                            <TextBox Text="{Binding Path, UpdateSourceTrigger=PropertyChanged}" Margin="8,0"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="WireGuard" Style="{StaticResource Heading}"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="Leave blank for no dependency. Otherwise, this host waits for the named tunnel."/>
+                            <TextBox Text="{Binding Tunnel, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"/>
+                            <CheckBox Content="Try to start the installed tunnel service" IsChecked="{Binding StartTunnel}" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</Window>

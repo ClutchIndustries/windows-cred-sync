@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Windows Installer limits major/minor to 255. Assembly versions reserve 65535.
+if [[ $# != 1 || ! $1 =~ ^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,4})$ ]] ||
+   (( BASH_REMATCH[1] > 255 || BASH_REMATCH[2] > 255 || BASH_REMATCH[3] > 65534 )); then
+    echo "Expected vN.N.N with no leading zeros and a maximum of v255.255.65534." >&2
+    exit 1
+fi
+
+version=${1#v}
+dotnet publish WindowsCredSync.csproj -c Release --self-contained true -o publish \
+    -p:Version="$version" -p:PublishSingleFile=true \
+    -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+wixl -a x64 -D Version="$version" -o "publish/WindowsCredSync-$1-win-x64.msi" installer/WindowsCredSync.wxs

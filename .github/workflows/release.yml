@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install MSI build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y wixl
+      - name: Build the versioned installer
+        run: bash installer/build.sh "$GITHUB_REF_NAME"
+      - name: Publish the MSI to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          msi="publish/WindowsCredSync-$GITHUB_REF_NAME-win-x64.msi"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null; then
+            gh release upload "$GITHUB_REF_NAME" "$msi"
+          else
+            gh release create "$GITHUB_REF_NAME" "$msi" --verify-tag --generate-notes
+          fi
