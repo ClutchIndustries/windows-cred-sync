@@ -41,6 +41,8 @@ Rerun the same MSI to **Repair** or **Uninstall**. Uninstall removes the app, se
 
 ## Build and release
 
-On Ubuntu with the .NET 10 SDK and `wixl` with its UI extension, run `bash build.sh v1.2.3` to publish both executables and the machine-wide MSI.
+On Ubuntu with the .NET 10 SDK and `wixl` with its UI extension, run `bash build.sh v1.2.3` for an unsigned local build of both executables and the machine-wide MSI.
 
 Push a tag in the form `vN.N.N` to [publish the MSI to GitHub Releases](.github/workflows/release.yml). Use decimal numbers without leading zeros. The [build script](build.sh) checks the version limits for .NET and Windows Installer.
+
+Releases require [timestamped signatures](.github/workflows/sign.yml) on both executables and the MSI. Keep the [signing environment](https://github.com/ClutchIndustries/windows-cred-sync/settings/environments) restricted to release tags. The shared Entra app needs a [federated credential](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims) for this repository and environment, with [signing permission](https://learn.microsoft.com/en-us/azure/artifact-signing/tutorial-assign-roles) scoped to the certificate profile.
