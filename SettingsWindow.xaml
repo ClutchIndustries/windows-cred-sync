@@ -2,18 +2,58 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="clr-namespace:WindowsCredSync"
-    Title="Windows Cred Sync" Width="930" Height="790" MinWidth="760" MinHeight="580"
+    Title="Windows Cred Sync · Machine settings" Width="930" Height="790" MinWidth="760" MinHeight="580"
     Background="#F3F6F9" Foreground="{StaticResource Ink}" WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <DataTemplate x:Key="ConnectionEditor">
+            <StackPanel>
+                <TextBlock Text="Computer name" Margin="0,0,0,4"/>
+                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="253"/>
+                <CheckBox Content="Verify NetBIOS and manage LMHOSTS" IsChecked="{Binding CheckNetBios}" Margin="0,8"/>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="+  IPv4 address" Click="AddAddress"/>
+                    <TextBlock Text="IPv4 addresses (optional)" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding Addresses}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,6,0,0">
+                                <Button DockPanel.Dock="Right" Content="Remove" Click="RemoveAddress"/>
+                                <Button DockPanel.Dock="Right" Content="Down" Click="MoveAddress" Tag="1" Margin="6,0"/>
+                                <Button DockPanel.Dock="Right" Content="Up" Click="MoveAddress" Tag="-1" Margin="6,0,0,0"/>
+                                <TextBox Text="{Binding Ip, UpdateSourceTrigger=PropertyChanged}" MaxLength="15"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock>
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                            <Setter Property="Text" Value="Use a short name. The first IP that answers ping overrides LMHOSTS for this PC. If none answer or the list is empty, Windows resolves the name locally."/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding CheckNetBios}" Value="False">
+                                    <Setter Property="Text" Value="Use Windows name resolution. Leave the list empty for DHCP, or list all allowed IPv4 addresses."/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Text="WireGuard tunnel (optional)" Margin="0,10,0,4"/>
+                <TextBox Text="{Binding Tunnel, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"/>
+                <CheckBox Content="Try to start the installed tunnel service" IsChecked="{Binding StartTunnel}" Margin="0,6,0,0"/>
+            </StackPanel>
+        </DataTemplate>
+    </Window.Resources>
     <DockPanel>
         <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#DAE3EA" BorderThickness="0,1,0,0" Padding="20,14">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="Cancel" Click="Cancel" Padding="16,7" Margin="8,0"/>
-                    <Button x:Name="SaveButton" Content="Save and apply" Style="{StaticResource Primary}" Click="Save"/>
+                    <Button x:Name="SaveButton" Content="Save for all users" Style="{StaticResource Primary}" Click="Save"/>
                 </StackPanel>
                 <StackPanel>
                     <CheckBox Content="Start at Windows sign-in" IsChecked="{Binding StartAtLogon}"/>
-                    <TextBlock Style="{StaticResource Hint}" Margin="0" Text="Mapping drives restarts Explorer and may close folder windows."/>
+                    <TextBlock Style="{StaticResource Hint}" Margin="0" Text="Users provide their own credentials at sign-in."/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -28,11 +68,7 @@
                         WINDOWS CRED SYNC  <Run x:Name="BuildVersion"/>
                     </TextBlock>
                 </DockPanel>
-                <TextBlock x:Name="Status" Foreground="White" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"/>
-                <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
-                    <TextBlock x:Name="Details" Foreground="#E0EBF2" FontSize="13" TextWrapping="Wrap"/>
-                </ScrollViewer>
-                <ProgressBar x:Name="Busy" IsIndeterminate="True" Visibility="Collapsed" Height="3" Margin="0,8,0,0"/>
+                <TextBlock Text="Machine settings" Foreground="White" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,0"/>
             </StackPanel>
         </Border>
         <Border DockPanel.Dock="Left" Width="202" Background="#E8EFF4" Padding="14,18">
@@ -69,20 +105,26 @@
                         <StackPanel>
                             <DockPanel Margin="0,0,0,10">
                                 <Button DockPanel.Dock="Right" Content="Remove host" Click="RemoveHost"/>
-                                <TextBlock Text="Host verification" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
+                                <TextBlock Text="Connections" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <UniformGrid Columns="2">
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock Text="Computer name" Margin="0,0,0,4"/>
-                                    <TextBox x:Name="HostName" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="253"/>
-                                </StackPanel>
-                                <StackPanel Margin="8,0,0,0">
-                                    <TextBlock Text="Expected IPv4 address" Margin="0,0,0,4"/>
-                                    <TextBox Text="{Binding ExpectedIp, UpdateSourceTrigger=PropertyChanged}" MaxLength="15"/>
-                                </StackPanel>
-                            </UniformGrid>
-                            <CheckBox Content="Also verify NetBIOS resolution" IsChecked="{Binding CheckNetBios}" Margin="0,8,0,0"/>
-                            <TextBlock Style="{StaticResource Hint}" Text="Use a short name for NetBIOS. Windows must resolve the name to the expected IP before credentials or drives are applied."/>
+                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12"
+                                       Text="The first verified name is used for this host's credentials and drives. Add a second name if the server uses a different name on VPN."/>
+                            <ContentControl x:Name="PrimaryConnection" Content="{Binding}" ContentTemplate="{StaticResource ConnectionEditor}"/>
+                            <ItemsControl ItemsSource="{Binding Alternatives}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <Separator Margin="0,14,0,10"/>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <Button DockPanel.Dock="Right" Content="Remove name" Click="RemoveAlternative"/>
+                                                <TextBlock Text="Alternative connection" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ConnectionEditor}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Content="+  Alternative name" HorizontalAlignment="Left" Click="AddAlternative" Margin="0,12,0,0"/>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">
@@ -91,7 +133,7 @@
                                 <Button DockPanel.Dock="Right" Content="+  Credential" Click="AddLogin"/>
                                 <TextBlock Text="Credentials" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <TextBlock Style="{StaticResource Hint}" Text="Each entry replaces the matching Credential Manager target when applied. Without an SMB entry, drives use Windows defaults."/>
+                            <TextBlock Style="{StaticResource Hint}" Text="Choose which credentials users are asked for. Skipping SMB also skips this host's drives."/>
                             <ItemsControl ItemsSource="{Binding Logins}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -102,7 +144,6 @@
                                                 <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
                                                     <Run Text="{Binding Service, Mode=OneWay}"/>  <Run Text="{Binding Target, Mode=OneWay}"/>
                                                 </TextBlock>
-                                                <TextBlock Text="{Binding Username}" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                         </DockPanel>
                                     </DataTemplate>
@@ -128,14 +169,6 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Text="WireGuard" Style="{StaticResource Heading}"/>
-                            <TextBlock Style="{StaticResource Hint}" Text="Leave blank for no dependency. Otherwise, this host waits for the named tunnel."/>
-                            <TextBox Text="{Binding Tunnel, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"/>
-                            <CheckBox Content="Try to start the installed tunnel service" IsChecked="{Binding StartTunnel}" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>

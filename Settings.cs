@@ -2,8 +2,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Net;
-using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -14,8 +12,9 @@ namespace WindowsCredSync;
 [JsonConverter(typeof(JsonStringEnumConverter<Service>))]
 public enum Service { SMB, SQL, RDP, Windows, Generic }
 
-public sealed record Login(Service Service, string Target, string Username, byte[] ProtectedPassword)
+public sealed record Login(Service Service, string Target)
 {
+    public string Key(string host) => $"{host}/{Service}/{Address(host)}";
     public string Address(string host) => Service switch
     {
         Service.SMB => host,
@@ -32,7 +31,12 @@ public sealed class Share
     public string Remote(string host) => $@"\\{host}\{Path}";
 }
 
-public sealed class Host : INotifyPropertyChanged
+public sealed class PinnedAddress
+{
+    public string Ip { get; set; } = "";
+}
+
+public class HostEndpoint : INotifyPropertyChanged
 {
     public string Name
     {
@@ -44,10 +48,51 @@ public sealed class Host : INotifyPropertyChanged
         }
     } = "";
     public event PropertyChangedEventHandler? PropertyChanged;
-    public string ExpectedIp { get; set; } = "";
+    [JsonIgnore]
+    public ObservableCollection<PinnedAddress> Addresses { get; } = [];
+    public string ExpectedIp
+    {
+        get => string.Join(", ", Addresses.Select(a => a.Ip));
+        set
+        {
+            Addresses.Clear();
+            if (string.IsNullOrWhiteSpace(value)) return;
+            foreach (string item in value.Split(',', StringSplitOptions.TrimEntries))
+                Addresses.Add(new() { Ip = item });
+        }
+    }
     public bool CheckNetBios { get; set; } = true;
     public string Tunnel { get; set; } = "";
     public bool StartTunnel { get; set; }
+
+    internal void Validate()
+    {
+        Name = Name.Trim();
+        Tunnel = Tunnel.Trim();
+        if (Name.Length is 0 or > 253 || IPAddress.TryParse(Name, out _) ||
+            Name.Split('.').Any(label => !Regex.IsMatch(label, @"^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?$")))
+            throw new InvalidDataException("Enter a valid computer name for each connection.");
+        if (CheckNetBios && (Name.Length > 15 || Name.Contains('.')))
+            throw new InvalidDataException($"{Name} needs a NetBIOS name of up to 15 characters. For DNS names, clear the NetBIOS option.");
+        HashSet<string> seen = [];
+        foreach (var address in Addresses)
+        {
+            address.Ip = address.Ip.Trim();
+            if (!Lmhosts.IsAddress(address.Ip))
+                throw new InvalidDataException($"Enter a valid IPv4 address for {Name} or remove the row.");
+            if (!seen.Add(address.Ip))
+                throw new InvalidDataException($"{address.Ip} is listed twice for {Name}.");
+        }
+        if (Tunnel.Length > 0 && !Regex.IsMatch(Tunnel, @"^[a-zA-Z0-9_=+.-]{1,32}$"))
+            throw new InvalidDataException($"Check the WireGuard tunnel name for {Name}.");
+    }
+}
+
+// Keep the primary connection at the original location in saved configurations.
+public sealed class Host : HostEndpoint
+{
+    public ObservableCollection<HostEndpoint> Alternatives { get; set; } = [];
+    internal IEnumerable<HostEndpoint> Endpoints => Alternatives.Prepend(this);
     public ObservableCollection<Login> Logins { get; set; } = [];
     public ObservableCollection<Share> Shares { get; set; } = [];
 }
@@ -64,35 +109,28 @@ public sealed class Settings
         HashSet<string> targets = new(StringComparer.OrdinalIgnoreCase);
         foreach (var host in Hosts)
         {
-            host.Name = host.Name.Trim();
-            host.ExpectedIp = host.ExpectedIp.Trim();
-            host.Tunnel = host.Tunnel.Trim();
-            if (host.Name.Length is 0 or > 253 || IPAddress.TryParse(host.Name, out _) ||
-                host.Name.Split('.').Any(label => !Regex.IsMatch(label, @"^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?$")))
-                throw new InvalidDataException("Enter a valid computer name for each host.");
-            if (!names.Add(host.Name))
-                throw new InvalidDataException($"{host.Name} is listed twice.");
-            if (host.CheckNetBios && (host.Name.Length > 15 || host.Name.Contains('.')))
-                throw new InvalidDataException($"{host.Name} needs a NetBIOS name of up to 15 characters. For DNS names, clear the NetBIOS option.");
-            if (!IPAddress.TryParse(host.ExpectedIp, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork ||
-                ip.ToString() != host.ExpectedIp || ip.Equals(IPAddress.Any))
-                throw new InvalidDataException($"Enter the expected IPv4 address for {host.Name}.");
-            if (host.Tunnel.Length > 0 && !Regex.IsMatch(host.Tunnel, @"^[a-zA-Z0-9_=+.-]{1,32}$"))
-                throw new InvalidDataException($"Check the WireGuard tunnel name for {host.Name}.");
+            foreach (var endpoint in host.Endpoints)
+            {
+                endpoint.Validate();
+                if (!names.Add(endpoint.Name))
+                    throw new InvalidDataException($"{endpoint.Name} is listed twice.");
+            }
             foreach (var login in host.Logins)
             {
                 string address = login.Address(host.Name);
-                if (!Enum.IsDefined(login.Service) || string.IsNullOrWhiteSpace(login.Username) ||
-                    login.Username.Length > 513 || login.ProtectedPassword.Length == 0 ||
+                if (!Enum.IsDefined(login.Service) ||
                     string.IsNullOrWhiteSpace(address) || address.Any(char.IsControl) || address.Contains('*') ||
                     (login.Service != Service.Generic && address.Length > 337))
                     throw new InvalidDataException($"Check the credential for {host.Name}. Wildcards are not supported.");
                 if (login.Service == Service.SQL && (!ushort.TryParse(login.Target, out var port) || port == 0 || port.ToString() != login.Target))
                     throw new InvalidDataException($"Enter a SQL port from 1 through 65535 for {host.Name}.");
-                if (!targets.Add($"{login.Service == Service.Generic}/{address}"))
-                    throw new InvalidDataException($"Multiple credentials would overwrite {address}.");
+                foreach (var target in host.Endpoints.Select(e => login.Address(e.Name)).Distinct(StringComparer.OrdinalIgnoreCase))
+                    if (!targets.Add($"{login.Service == Service.Generic}/{target}"))
+                        throw new InvalidDataException($"Multiple credentials would overwrite {target}.");
             }
 
+            if (host.Shares.Count > 0 && !host.Logins.Any(l => l.Service == Service.SMB))
+                throw new InvalidDataException($"Add an SMB credential requirement for the drives on {host.Name}.");
             foreach (var share in host.Shares)
             {
                 share.Drive = share.Drive.Trim().TrimEnd(':').ToUpperInvariant();
@@ -111,75 +149,21 @@ public sealed class Settings
 
 internal static class SettingsStore
 {
-    private static readonly string Folder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ClutchFrontier", "WindowsCredSync");
-    internal static readonly string FileName = Path.Combine(Folder, "config.dat");
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string AppName = "WindowsCredSync";
-    private static string StartupCommand => $"\"{Environment.ProcessPath}\" --logon";
-
-    public static void RegisterStartupEntry()
-    {
-        if (!Read().StartAtLogon)
-        {
-            RemoveStartupEntry();
-            return;
-        }
-        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        key.SetValue(AppName, StartupCommand);
-    }
-
-    public static void RemoveStartupEntry()
-    {
-        using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-        if (key?.GetValue(AppName) is string command && command.Equals(StartupCommand, StringComparison.OrdinalIgnoreCase))
-            key.DeleteValue(AppName, false);
-    }
+    private const string Key = @"SOFTWARE\Clutch Industries\Windows Cred Sync";
 
     public static Settings Read()
     {
-        byte[] data;
-        try { data = File.ReadAllBytes(FileName); }
-        catch (FileNotFoundException) { return new(); }
-        catch (DirectoryNotFoundException) { return new(); }
-        var json = ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser);
-        try
-        {
-            var settings = JsonSerializer.Deserialize<Settings>(json)
-                ?? throw new InvalidDataException("Empty configuration.");
-            settings.Validate();
-            return settings;
-        }
-        finally { CryptographicOperations.ZeroMemory(json); }
+        using var key = Registry.LocalMachine.OpenSubKey(Key);
+        if (key?.GetValue("Configuration") is not string json) return new();
+        var settings = JsonSerializer.Deserialize<Settings>(json) ?? throw new InvalidDataException("Empty machine configuration.");
+        settings.Validate();
+        return settings;
     }
 
     public static void Save(Settings settings)
     {
         settings.Validate();
-        Directory.CreateDirectory(Folder);
-        var temp = Path.Combine(Folder, Path.GetRandomFileName());
-        try
-        {
-            var json = JsonSerializer.SerializeToUtf8Bytes(settings);
-            try
-            {
-                File.WriteAllBytes(temp, ProtectedData.Protect(json, null, DataProtectionScope.CurrentUser));
-            }
-            finally { CryptographicOperations.ZeroMemory(json); }
-            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-            var previous = key.GetValue(AppName);
-            if (settings.StartAtLogon)
-                key.SetValue(AppName, StartupCommand);
-            else
-                key.DeleteValue(AppName, false);
-            try { File.Move(temp, FileName, true); }
-            catch
-            {
-                if (previous is null) key.DeleteValue(AppName, false);
-                else key.SetValue(AppName, previous);
-                throw;
-            }
-        }
-        finally { File.Delete(temp); }
+        using var key = Registry.LocalMachine.CreateSubKey(Key);
+        key.SetValue("Configuration", JsonSerializer.Serialize(settings), RegistryValueKind.String);
     }
 }

@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Windows;
 using Forms = System.Windows.Forms;
 
@@ -14,33 +15,63 @@ public partial class App : Application
     private RegisteredWaitHandle? _listener;
     private Forms.NotifyIcon? _tray;
     private Forms.ToolStripItem _reapply = null!;
-    private SettingsWindow? _window;
+    private CredentialsWindow? _window;
     private State _state;
-    private string _summary = "Add a host to get started";
+    private string _summary = "Waiting for machine settings";
     private string _details = "";
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (e.Args is ["--register-startup", var uiLevel])
+        if (e.Args is ["--admin"])
         {
-            try { SettingsStore.RegisterStartupEntry(); }
-            catch (Exception ex)
+            try
             {
-                if (uiLevel == "5")
-                    MessageBox.Show($"Could not configure sign-in startup.\n\n{ex.Message}",
-                        "Windows Cred Sync", MessageBoxButton.OK, MessageBoxImage.Warning);
-                Shutdown(1);
-                return;
+                using var identity = WindowsIdentity.GetCurrent();
+                if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+                    throw new UnauthorizedAccessException("Administrator access is required to change machine settings.");
+                var settings = SettingsStore.Read();
+                if (settings.Hosts.Count == 0 && System.IO.File.Exists(UserCredentials.LegacyFile) &&
+                    MessageBox.Show("Import this account's previous host names, IP addresses, credential requirements and drives for review? Passwords stay private.",
+                        "Windows Cred Sync", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                    settings = UserCredentials.ImportLayout();
+                new SettingsWindow(settings).ShowDialog();
             }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Machine settings"); }
             Shutdown();
             return;
         }
-        if (e.Args is ["--uninstall"])
+        if (e.Args is ["--migrate"] or ["--logon"])
         {
-            SettingsStore.RemoveStartupEntry();
-            Shutdown();
-            return;
+            try { LegacyInstall.RemoveForCurrentUser(); }
+            catch (Exception ex)
+            {
+                if (e.Args is ["--migrate"])
+                {
+                    Shutdown(1);
+                    return;
+                }
+                MessageBox.Show(ex.Message, "Windows Cred Sync", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            if (e.Args is ["--migrate"])
+            {
+                Shutdown();
+                return;
+            }
+            try
+            {
+                if (!SettingsStore.Read().StartAtLogon)
+                {
+                    Shutdown();
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Could not read machine settings");
+                Shutdown(1);
+                return;
+            }
         }
 
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ClutchFrontier.WindowsCredSync", out bool first);
@@ -64,26 +95,24 @@ public partial class App : Application
         _tray.Visible = true;
         if (e.Args is ["--setup"])
         {
-            Update(State.Idle, "Review your settings, then choose Save and apply");
+            Update(State.Idle, "Review your credentials and machine settings");
             OpenSettings();
         }
-        else Apply(initial: true);
+        else Apply(initial: e.Args is not ["--logon"]);
     }
 
     private void OpenSettings()
     {
         if (_window is null)
         {
-            Settings settings;
-            try { settings = SettingsStore.Read(); }
+            try { _window = new CredentialsWindow(); }
             catch (Exception ex)
             {
-                MessageBox.Show($"Cannot open {SettingsStore.FileName}\n\n{ex.Message}\n\nThe file was left unchanged.",
+                MessageBox.Show($"Cannot read settings.\n\n{ex.Message}\n\nSaved settings were left unchanged.",
                     "Windows Cred Sync", MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
 
-            _window = new SettingsWindow(settings);
             _window.Closed += (_, _) => _window = null;
             _window.Applied += () => Apply();
             UpdateWindow();
@@ -99,9 +128,17 @@ public partial class App : Application
         try
         {
             var settings = SettingsStore.Read();
+            Update(State.Working, "Checking credentials…");
+            var credentials = UserCredentials.Read();
+            foreach (var host in settings.Hosts)
+                foreach (var login in host.Logins)
+                    if (!credentials.Decided(login.Key(host.Name)))
+                        new LoginWindow(host, login, credentials).ShowDialog();
+
+            await LmhostsClient.SendAsync("PRUNE", _stop.Token);
             if (settings.Hosts.Count == 0)
             {
-                Update(State.Idle, "Add a host to get started");
+                Update(State.Idle, "An administrator can add hosts in machine settings");
                 if (initial) OpenSettings();
                 return;
             }
@@ -111,7 +148,7 @@ public partial class App : Application
             {
                 if (_state == State.Working) Update(State.Working, message);
             });
-            var result = await Sync.ApplyAsync(settings, progress, _stop.Token);
+            var result = await Sync.ApplyAsync(settings, credentials, progress, _stop.Token);
             Update(result.Success ? State.Ready : State.Error, result.Summary, result.Details);
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }

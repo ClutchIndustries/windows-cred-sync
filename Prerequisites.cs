@@ -3,56 +3,88 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Text.RegularExpressions;
 
 namespace WindowsCredSync;
 
 internal static class Prerequisites
 {
-    public static async Task WaitAsync(Host host, IProgress<string> progress, CancellationToken token)
+    public static async Task<string> WaitAsync(Host host, IProgress<string> progress, CancellationToken token)
     {
-        bool startRequested = false;
+        HashSet<string> requested = new(StringComparer.OrdinalIgnoreCase);
         for (int attempt = 1; ; attempt++)
         {
-            token.ThrowIfCancellationRequested();
-            try
+            List<string> failures = [];
+            foreach (var endpoint in host.Endpoints)
             {
-                if (host.Tunnel != "" && !TunnelUp(host.Tunnel))
+                token.ThrowIfCancellationRequested();
+                try
                 {
-                    if (host.StartTunnel && !startRequested)
-                    {
-                        progress.Report($"{host.Name} · Starting WireGuard tunnel {host.Tunnel}");
-                        var (code, _) = await RunAsync("sc.exe", ["start", "WireGuardTunnel$" + host.Tunnel], token);
-                        if (code is not (0 or 1056)) // already running
-                            throw new Win32Exception(code, $"Cannot start WireGuard tunnel {host.Tunnel}. {new Win32Exception(code).Message}");
-                        startRequested = true;
-                    }
-                    throw new IOException($"WireGuard tunnel {host.Tunnel} is down.");
+                    await CheckAsync(endpoint, requested, progress, token);
+                    return endpoint.Name;
                 }
-
-                progress.Report($"{host.Name} · Checking name resolution");
-                if (host.CheckNetBios)
+                catch (Exception ex) when (ex is IOException or TimeoutException or SocketException or Win32Exception)
                 {
-                    // Populate the cache first. A cold logon often has no entries yet.
-                    await RunAsync("nbtstat.exe", ["/a", host.Name], token);
-                    var (code, cache) = await RunAsync("nbtstat.exe", ["/c"], token);
-                    if (code != 0 || !CacheMatches(cache, host.Name, host.ExpectedIp))
-                        throw new IOException($"NetBIOS did not resolve {host.Name} uniquely to {host.ExpectedIp}.");
+                    failures.Add($"{endpoint.Name}: {ex.Message}");
                 }
-
-                var addresses = await Dns.GetHostAddressesAsync(host.Name, token)
-                    .WaitAsync(TimeSpan.FromSeconds(8), token);
-                if (addresses.Length == 0 || addresses.Any(ip => !ip.Equals(IPAddress.Parse(host.ExpectedIp))))
-                    throw new IOException($"Expected {host.ExpectedIp}. Windows returned {string.Join(", ", addresses.Select(a => a.ToString()))}.");
-                if (host.Tunnel == "" || TunnelUp(host.Tunnel)) return;
-                throw new IOException($"WireGuard tunnel {host.Tunnel} disconnected.");
             }
-            catch (Exception ex) when (attempt < 5 && ex is IOException or TimeoutException or System.Net.Sockets.SocketException)
-            {
-                progress.Report($"{host.Name} · {ex.Message} Retrying ({attempt}/4)…");
-                await Task.Delay(TimeSpan.FromSeconds(attempt * 2), token);
-            }
+            string message = string.Join(" · ", failures);
+            if (attempt == 5) throw new IOException(message);
+            progress.Report($"{message} Retrying ({attempt}/4)…");
+            await Task.Delay(TimeSpan.FromSeconds(attempt * 2), token);
         }
+    }
+
+    private static async Task CheckAsync(HostEndpoint host, HashSet<string> requested, IProgress<string> progress, CancellationToken token)
+    {
+        if (host.Tunnel != "" && !TunnelUp(host.Tunnel))
+        {
+            if (host.StartTunnel && requested.Add(host.Tunnel))
+            {
+                progress.Report($"{host.Name} · Starting WireGuard tunnel {host.Tunnel}");
+                var (code, _) = await RunAsync("sc.exe", ["start", "WireGuardTunnel$" + host.Tunnel], token);
+                if (code is not (0 or 1056)) // already running
+                    throw new Win32Exception(code, $"Cannot start WireGuard tunnel {host.Tunnel}. {new Win32Exception(code).Message}");
+            }
+            throw new IOException($"WireGuard tunnel {host.Tunnel} is down.");
+        }
+
+        string? pin = null;
+        if (host.CheckNetBios && host.Addresses.Count > 0)
+        {
+            progress.Report($"{host.Name} · Checking pinned addresses");
+            pin = await LmhostsClient.SendAsync($"CHECK {host.Name}", token, host.Addresses.Count);
+            if (pin != null && !host.Addresses.Any(a => a.Ip == pin))
+                throw new IOException("Machine settings changed during sync. Apply again.");
+        }
+
+        progress.Report($"{host.Name} · Checking {pin ?? "local resolution"}");
+        string cache = "";
+        if (host.CheckNetBios)
+        {
+            await RunAsync("nbtstat.exe", ["/a", host.Name], token);
+            var result = await RunAsync("nbtstat.exe", ["/c"], token);
+            if (result.Code != 0) throw new IOException("Could not read the NetBIOS cache.");
+            cache = result.Output;
+        }
+        var addresses = await Dns.GetHostAddressesAsync(host.Name, token).WaitAsync(TimeSpan.FromSeconds(8), token);
+        VerifyResolution(host, addresses, cache, pin);
+        if (host.Tunnel != "" && !TunnelUp(host.Tunnel))
+            throw new IOException($"WireGuard tunnel {host.Tunnel} disconnected.");
+    }
+
+    internal static void VerifyResolution(HostEndpoint host, IPAddress[] addresses, string cache, string? pin)
+    {
+        if (addresses.Length == 0) throw new IOException($"Windows could not resolve {host.Name}.");
+        string[] expected = host.CheckNetBios ? (pin == null ? [] : [pin]) : host.Addresses.Select(a => a.Ip).ToArray();
+        if (expected.Length > 0 && addresses.Any(ip => !expected.Contains(ip.ToString())))
+            throw new IOException($"Expected {string.Join(", ", expected)}. Windows returned {string.Join(", ", addresses.Select(a => a.ToString()))}.");
+        if (!host.CheckNetBios) return;
+
+        var ipv4 = addresses.Where(ip => ip.AddressFamily == AddressFamily.InterNetwork).Distinct().ToArray();
+        if (ipv4.Length != 1 || !CacheMatches(cache, host.Name, ipv4[0].ToString()))
+            throw new IOException($"NetBIOS and Windows must agree on a single IPv4 address for {host.Name}.");
     }
 
     internal static bool CacheMatches(string cache, string name, string expected)

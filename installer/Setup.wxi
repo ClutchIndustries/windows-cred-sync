@@ -13,7 +13,7 @@
     <DialogRef Id="UserExit"/>
 
     <Dialog Id="InstallDlg" Width="360" Height="190" Title="[ProductName] Setup">
-      <Control Id="Install" Type="PushButton" X="196" Y="157" Width="70" Height="21" Default="yes" Text="&amp;Install">
+      <Control Id="Install" Type="PushButton" X="196" Y="157" Width="70" Height="21" Default="yes" ElevationShield="yes" Text="&amp;Install">
         <Publish Property="OpenOnFinish" Value="1" Order="1"/>
         <Publish Event="EndDialog" Value="Return" Order="2"/>
       </Control>
@@ -23,7 +23,7 @@
       <Control Id="Intro" Type="Text" X="20" Y="67" Width="320" Height="32"
                Text="Refresh your network credentials and map shared drives when you sign in to Windows."/>
       <Control Id="Scope" Type="Text" X="20" Y="103" Width="320" Height="38"
-               Text="The app installs for your Windows account and starts at sign-in by default. You can change this in settings."/>
+               Text="Install the app and LMHOSTS service for all users. Setup replaces previous per-user installs and keeps saved credentials private."/>
       <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
       <Control Id="Cancel" Type="PushButton" X="274" Y="157" Width="68" Height="21" Cancel="yes" Text="Cancel">
         <Publish Event="EndDialog" Value="Exit"/>
@@ -47,7 +47,7 @@
         <Publish Event="NewDialog" Value="ConfirmRemoveDlg"/>
       </Control>
       <Control Id="RemoveInfo" Type="Text" X="106" Y="115" Width="236" Height="28"
-               Text="Remove the app from your Windows account."/>
+               Text="Remove the app and service for all users."/>
       <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
       <Control Id="Cancel" Type="PushButton" X="274" Y="157" Width="68" Height="21" Cancel="yes" Text="Cancel">
         <Publish Event="EndDialog" Value="Exit"/>
@@ -60,9 +60,9 @@
       </Control>
       <Control Id="Title" Type="Text" X="20" Y="20" Width="320" Height="26" Text="{\Heading}Uninstall [ProductName]?"/>
       <Control Id="Info" Type="Text" X="20" Y="58" Width="320" Height="34"
-               Text="Setup will remove the app, its Start menu shortcut and its sign-in entry."/>
+               Text="Setup will remove the app, service, shortcuts and managed LMHOSTS entries for all users."/>
       <Control Id="Keep" Type="Text" X="20" Y="98" Width="320" Height="36"
-               Text="Your encrypted settings, saved Windows credentials and mapped drives will stay on this computer."/>
+               Text="Machine settings, personal credentials and mapped drives will stay on this computer."/>
       <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
       <Control Id="Remove" Type="PushButton" X="190" Y="157" Width="76" Height="21" Text="&amp;Uninstall">
         <Publish Event="Remove" Value="ALL" Order="1"/>

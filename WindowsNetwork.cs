@@ -29,14 +29,8 @@ internal static class WindowsNetwork
         }
     }
 
-    private static void WithPassword(Login? login, Action<nint, int> action)
+    private static void WithPassword(UserCredential login, Action<nint, int> action)
     {
-        if (login is null)
-        {
-            action(0, 0);
-            return;
-        }
-
         var buffer = ProtectedData.Unprotect(login.ProtectedPassword, null, DataProtectionScope.CurrentUser);
         GCHandle pin = default;
         try
@@ -54,15 +48,15 @@ internal static class WindowsNetwork
         }
     }
 
-    public static void SaveCredential(string host, Login login)
+    public static void SaveCredential(string host, Login login, UserCredential credentialValue)
     {
-        WithPassword(login, (password, size) =>
+        WithPassword(credentialValue, (password, size) =>
         {
             Credential credential = new()
             {
                 Type = login.Service == Service.Generic ? 1 : 2, // Generic or domain password
                 TargetName = login.Address(host),
-                UserName = login.Username,
+                UserName = credentialValue.Username,
                 CredentialBlob = password,
                 CredentialBlobSize = size,
                 Persist = 2 // CRED_PERSIST_LOCAL_MACHINE, scoped to this user
@@ -72,10 +66,12 @@ internal static class WindowsNetwork
         });
     }
 
-    public static void Remap(string host, Share share, Login? login)
+    public static void Remap(Host host, string name, Share share, UserCredential login)
     {
         string drive = share.Drive + ":";
-        string remote = share.Remote(host);
+        string remote = share.Remote(name);
+        bool Matches(string path) => host.Endpoints.Any(e =>
+            path.TrimEnd('\\').Equals(share.Remote(e.Name), StringComparison.OrdinalIgnoreCase));
         var current = new StringBuilder(32768);
         int length = current.Capacity;
         int result = WNetGetConnectionW(drive, current, ref length);
@@ -85,12 +81,12 @@ internal static class WindowsNetwork
 
         using var profile = Registry.CurrentUser.OpenSubKey(@"Network\" + share.Drive);
         var remembered = profile?.GetValue("RemotePath") as string;
-        if (remembered != null && !Matches(remembered, remote))
+        if (remembered != null && !Matches(remembered))
             throw new IOException($"{drive} is reserved for {remembered}. Choose another letter.");
         if (result != notConnected)
         {
             var existing = result == 0 ? current.ToString() : remembered;
-            if (existing == null || !Matches(existing, remote))
+            if (existing == null || !Matches(existing))
                 throw new IOException($"{drive} already belongs to another connection.");
         }
 
@@ -105,14 +101,11 @@ internal static class WindowsNetwork
             }
             var resource = new NetworkResource { Type = 1, LocalName = drive, RemoteName = remote };
             const int temporary = 4, updateProfile = 1;
-            int status = WNetAddConnection2W(ref resource, password, login?.Username,
+            int status = WNetAddConnection2W(ref resource, password, login.Username,
                 remembered == null ? temporary : updateProfile);
             if (status != 0) throw new Win32Exception(status);
         });
     }
-
-    private static bool Matches(string path, string remote) =>
-        path.TrimEnd('\\').Equals(remote, StringComparison.OrdinalIgnoreCase);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct Credential

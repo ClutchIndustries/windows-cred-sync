@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Navigation;
 
 namespace WindowsCredSync;
@@ -12,7 +11,6 @@ public partial class SettingsWindow : Window
     private readonly Settings _settings;
     public static string[] Letters { get; } = Enumerable.Range('A', 26).Select(i => ((char)i).ToString()).ToArray();
     private Host Current => (Host)Hosts.SelectedItem;
-    public event Action? Applied;
 
     public SettingsWindow(Settings settings)
     {
@@ -35,16 +33,6 @@ public partial class SettingsWindow : Window
         }
     }
 
-    public void ShowStatus(string status, string details, bool busy, bool failed)
-    {
-        Status.Text = status;
-        Status.Foreground = failed ? Brushes.LightSalmon : Brushes.White;
-        Details.Text = details;
-        Details.Visibility = details.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        Busy.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-        SaveButton.IsEnabled = !busy;
-    }
-
     private void HostChanged(object sender, SelectionChangedEventArgs e)
     {
         Editor.Visibility = Hosts.SelectedItem == null ? Visibility.Collapsed : Visibility.Visible;
@@ -57,7 +45,31 @@ public partial class SettingsWindow : Window
         _settings.Hosts.Add(host);
         Hosts.SelectedItem = host;
         Hosts.ScrollIntoView(host);
-        HostName.Focus();
+        PrimaryConnection.MoveFocus(new(System.Windows.Input.FocusNavigationDirection.First));
+    }
+
+    private void AddAlternative(object sender, RoutedEventArgs e) => Current.Alternatives.Add(new());
+
+    private void RemoveAlternative(object sender, RoutedEventArgs e) =>
+        Current.Alternatives.Remove((HostEndpoint)((Button)sender).DataContext);
+
+    private void AddAddress(object sender, RoutedEventArgs e) =>
+        ((HostEndpoint)((Button)sender).DataContext).Addresses.Add(new());
+
+    private void RemoveAddress(object sender, RoutedEventArgs e)
+    {
+        var address = (PinnedAddress)((Button)sender).DataContext;
+        Current.Endpoints.Single(c => c.Addresses.Contains(address)).Addresses.Remove(address);
+    }
+
+    private void MoveAddress(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        var address = (PinnedAddress)button.DataContext;
+        var list = Current.Endpoints.Single(c => c.Addresses.Contains(address)).Addresses;
+        int from = list.IndexOf(address);
+        int to = from + int.Parse((string)button.Tag);
+        if (to >= 0 && to < list.Count) list.Move(from, to);
     }
 
     private void RemoveHost(object sender, RoutedEventArgs e)
@@ -89,7 +101,11 @@ public partial class SettingsWindow : Window
         var used = _settings.Hosts.SelectMany(h => h.Shares).Select(s => s.Drive);
         var drive = Letters.Reverse().Except(used).FirstOrDefault();
         if (drive == null) MessageBox.Show(this, "All drive letters have been assigned.");
-        else Current.Shares.Add(new Share { Drive = drive });
+        else
+        {
+            if (!Current.Logins.Any(l => l.Service == Service.SMB)) Current.Logins.Add(new(Service.SMB, ""));
+            Current.Shares.Add(new Share { Drive = drive });
+        }
     }
 
     private void RemoveDrive(object sender, RoutedEventArgs e) =>
@@ -105,7 +121,6 @@ public partial class SettingsWindow : Window
             MessageBox.Show(this, ex.Message, "Unable to save settings", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        Close();
-        Applied?.Invoke();
+        DialogResult = true;
     }
 }

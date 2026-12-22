@@ -7,6 +7,8 @@ public partial class LoginWindow : Window
 {
     private readonly string _host;
     private readonly Login? _existing;
+    private readonly UserCredentials? _credentials;
+    private readonly UserCredential? _saved;
     public Login Result { get; private set; } = null!;
 
     public LoginWindow(string host, Login? existing = null)
@@ -16,8 +18,33 @@ public partial class LoginWindow : Window
         _existing = existing;
         Kind.ItemsSource = Enum.GetValues<Service>();
         Kind.SelectedItem = existing?.Service ?? Service.SMB;
-        User.Text = existing?.Username ?? "";
-        PasswordHint.Text = existing == null ? "Protected for your Windows account." : "Leave blank to keep the saved password.";
+    }
+
+    internal LoginWindow(Host host, Login login, UserCredentials credentials) : this(host.Name, login)
+    {
+        _credentials = credentials;
+        _saved = credentials.Get(login.Key(host.Name));
+        Title = "Windows Cred Sync";
+        Heading.Text = $"Your credentials for {host.Name}";
+        Kind.IsEnabled = Target.IsEnabled = false;
+        Secret.Visibility = SkipButton.Visibility = Visibility.Visible;
+        DoneButton.Content = "Save";
+        User.Text = _saved?.Username ?? "";
+        PasswordHint.Text = _saved == null ? "Protected for your Windows account." : "Leave blank to keep the saved password.";
+        if (login.Service == Service.SMB)
+            Hint.Text = $"Skipping SMB also skips drive mappings for {host.Name}.";
+        Loaded += (_, _) => User.Focus();
+    }
+
+    private void Skip(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _credentials!.Save(_existing!.Key(_host), null);
+            Password.Clear();
+            DialogResult = true;
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Could not save your choice"); }
     }
 
     private void ServiceChanged(object sender, SelectionChangedEventArgs e)
@@ -43,7 +70,16 @@ public partial class LoginWindow : Window
         {
             var service = (Service)Kind.SelectedItem;
             string target = Target.Text.Trim();
-            if (User.Text.Trim().Length == 0) throw new ArgumentException("Enter a user name.");
+            if (_credentials != null)
+            {
+                if (string.IsNullOrWhiteSpace(User.Text)) throw new ArgumentException("Enter a user name.");
+                using var password = Password.SecurePassword;
+                var blob = password.Length == 0 && _saved != null ? _saved.ProtectedPassword : WindowsNetwork.Protect(password);
+                _credentials.Save(_existing!.Key(_host), new(User.Text.Trim(), blob));
+                Password.Clear();
+                DialogResult = true;
+                return;
+            }
             if (TargetPanel.Visibility == Visibility.Visible && target.Length == 0)
                 throw new ArgumentException("Enter a credential target or port.");
             if (service == Service.SQL)
@@ -52,10 +88,7 @@ public partial class LoginWindow : Window
                     throw new ArgumentException("Enter a port from 1 through 65535.");
                 target = port.ToString();
             }
-            using var password = Password.SecurePassword;
-            var blob = password.Length == 0 && _existing != null ? _existing.ProtectedPassword : WindowsNetwork.Protect(password);
-            Result = new Login(service, target, User.Text.Trim(), blob);
-            Password.Clear();
+            Result = new Login(service, target);
             DialogResult = true;
         }
         catch (Exception ex)

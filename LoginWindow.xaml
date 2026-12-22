@@ -4,7 +4,7 @@
     Title="Service credential" Width="460" SizeToContent="Height" ResizeMode="NoResize"
     WindowStartupLocation="CenterOwner" Background="White" Foreground="{StaticResource Ink}">
     <StackPanel Margin="24">
-        <TextBlock Text="Service credential" Style="{StaticResource Heading}"/>
+        <TextBlock x:Name="Heading" Text="Credential requirement" Style="{StaticResource Heading}"/>
         <TextBlock Text="Service" Margin="0,16,0,4"/>
         <ComboBox x:Name="Kind" SelectionChanged="ServiceChanged"/>
         <TextBlock x:Name="Hint" Style="{StaticResource Hint}"/>
@@ -12,14 +12,18 @@
             <TextBlock x:Name="TargetLabel" Margin="0,8,0,4"/>
             <TextBox x:Name="Target"/>
         </StackPanel>
-        <TextBlock Text="User name" Margin="0,12,0,4"/>
-        <TextBox x:Name="User" MaxLength="513"/>
-        <TextBlock Text="Password" Margin="0,12,0,4"/>
-        <PasswordBox x:Name="Password" MaxLength="1280"/>
-        <TextBlock x:Name="PasswordHint" Style="{StaticResource Hint}"/>
+        <StackPanel x:Name="Secret" Visibility="Collapsed">
+            <TextBlock Text="User name" Margin="0,12,0,4"/>
+            <TextBox x:Name="User" MaxLength="513"/>
+            <TextBlock Text="Password" Margin="0,12,0,4"/>
+            <PasswordBox x:Name="Password" MaxLength="1280"/>
+            <TextBlock x:Name="PasswordHint" Style="{StaticResource Hint}"/>
+            <TextBlock Style="{StaticResource Hint}" Text="Save or skip once. You can change your choice in Windows Cred Sync settings."/>
+        </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
             <Button Content="Cancel" IsCancel="True" Padding="16,7" Margin="0,0,8,0"/>
-            <Button Content="Done" IsDefault="True" Style="{StaticResource Primary}" Click="Done"/>
+            <Button x:Name="SkipButton" Content="Skip" Visibility="Collapsed" Click="Skip" Padding="16,7" Margin="0,0,8,0"/>
+            <Button x:Name="DoneButton" Content="Done" IsDefault="True" Style="{StaticResource Primary}" Click="Done"/>
         </StackPanel>
     </StackPanel>
 </Window>
