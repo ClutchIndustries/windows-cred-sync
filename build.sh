@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 
 # Windows Installer limits major/minor to 255. Assembly versions reserve 65535.
 if [[ $# != 1 || ! $1 =~ ^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,4})$ ]] ||
@@ -10,9 +10,9 @@ if [[ $# != 1 || ! $1 =~ ^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-
 fi
 
 version=${1#v}
-for project in WindowsCredSync.csproj service/WindowsCredSync.Service.csproj; do
+for project in src-app/WindowsCredSync.csproj src-service/WindowsCredSync.Service.csproj; do
     dotnet publish "$project" -c Release --self-contained true -o publish \
         -p:Version="$version" -p:PublishSingleFile=true \
         -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
 done
-wixl --ext ui -a x64 -D Version="$version" -o "publish/WindowsCredSync-$1-win-x64.msi" installer/WindowsCredSync.wxs
+wixl --ext ui -a x64 -D Version="$version" -o "publish/WindowsCredSync-$1-win-x64.msi" src-installer/WindowsCredSync.wxs

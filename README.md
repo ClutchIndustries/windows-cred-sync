@@ -41,6 +41,6 @@ Rerun the same MSI to **Repair** or **Uninstall**. Uninstall removes the app, se
 
 ## Build and release
 
-On Ubuntu with the .NET 10 SDK and `wixl` with its UI extension, run `bash installer/build.sh v1.2.3` to publish both executables and the machine-wide MSI.
+On Ubuntu with the .NET 10 SDK and `wixl` with its UI extension, run `bash build.sh v1.2.3` to publish both executables and the machine-wide MSI.
 
-Push a tag in the form `vN.N.N` to [publish the MSI to GitHub Releases](.github/workflows/release.yml). Use decimal numbers without leading zeros. The [build script](installer/build.sh) checks the version limits for .NET and Windows Installer.
+Push a tag in the form `vN.N.N` to [publish the MSI to GitHub Releases](.github/workflows/release.yml). Use decimal numbers without leading zeros. The [build script](build.sh) checks the version limits for .NET and Windows Installer.

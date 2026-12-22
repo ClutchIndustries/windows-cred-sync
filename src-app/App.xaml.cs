@@ -87,6 +87,7 @@ public partial class App : Application
         var menu = new Forms.ContextMenuStrip();
         _reapply = menu.Items.Add("Refresh connections", null, (_, _) => Apply());
         menu.Items.Add("Open settings", null, (_, _) => OpenSettings());
+        menu.Items.Add("About", null, (_, _) => new AboutWindow { WindowStartupLocation = WindowStartupLocation.CenterScreen }.ShowDialog());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => Shutdown());
         _tray = new Forms.NotifyIcon { ContextMenuStrip = menu };

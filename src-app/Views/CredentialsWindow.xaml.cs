@@ -42,6 +42,9 @@ public partial class CredentialsWindow : Window
         Rows.IsEnabled = ApplyButton.IsEnabled = ConfigureButton.IsEnabled = TestButton.IsEnabled = !busy;
     }
 
+    private void About(object sender, RoutedEventArgs e) =>
+        new AboutWindow { Owner = this }.ShowDialog();
+
     private void TestConnections(object sender, RoutedEventArgs e) =>
         new DiagnosticsWindow { Owner = this }.ShowDialog();
 

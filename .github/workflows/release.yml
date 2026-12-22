@@ -23,7 +23,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y wixl
       - name: Build the versioned installer
-        run: bash installer/build.sh "$GITHUB_REF_NAME"
+        run: bash build.sh "$GITHUB_REF_NAME"
       - name: Publish the MSI to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}

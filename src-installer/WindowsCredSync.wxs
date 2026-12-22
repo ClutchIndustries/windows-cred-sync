@@ -7,10 +7,13 @@
     <MediaTemplate EmbedCab="yes"/>
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of Windows Cred Sync is already installed."/>
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/clutchindustries/windows-cred-sync"/>
-    <Icon Id="AppIcon.ico" SourceFile="WindowsCredSync.ico"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/ClutchIndustries/windows-cred-sync"/>
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/ClutchIndustries/windows-cred-sync/releases/latest"/>
+    <Property Id="ARPCONTACT" Value="support@clutchfrontier.com"/>
+    <Property Id="ARPHELPTELEPHONE" Value="+1 (503) 967-5228"/>
+    <Icon Id="AppIcon.ico" SourceFile="src-app/Assets/WindowsCredSync.ico"/>
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico"/>
-    <Binary Id="SetupIcon" SourceFile="WindowsCredSync.ico"/>
+    <Binary Id="SetupIcon" SourceFile="src-app/Assets/WindowsCredSync.ico"/>
     <UIRef Id="SetupUI"/>
 
     <Directory Id="TARGETDIR" Name="SourceDir">

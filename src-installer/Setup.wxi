@@ -12,6 +12,23 @@
     <DialogRef Id="FatalError"/>
     <DialogRef Id="UserExit"/>
 
+    <Dialog Id="AboutDlg" Width="360" Height="212" Title="About [ProductName]">
+      <Control Id="Close" Type="PushButton" X="274" Y="178" Width="68" Height="21" Default="yes" Cancel="yes" Text="&amp;Close">
+        <Publish Event="EndDialog" Value="Return"/>
+      </Control>
+      <Control Id="Logo" Type="Icon" X="18" Y="16" Width="36" Height="36" IconSize="48" FixedSize="yes" Text="SetupIcon"/>
+      <Control Id="Title" Type="Text" X="66" Y="15" Width="275" Height="22" Text="{\Heading}[ProductName]"/>
+      <Control Id="Copyright" Type="Text" X="66" Y="39" Width="275" Height="15" Text="Clutch Industries Inc © 2026"/>
+      <Control Id="Version" Type="Hyperlink" X="20" Y="64" Width="322" Height="17"
+               Text="Version [ProductVersion]   |   &lt;a href=&quot;[ARPURLUPDATEINFO]&quot;&gt;Latest release on GitHub&lt;/a&gt;"/>
+      <Control Id="Repository" Type="Hyperlink" X="20" Y="84" Width="322" Height="17"
+               Text="&lt;a href=&quot;[ARPURLINFOABOUT]&quot;&gt;[ARPURLINFOABOUT]&lt;/a&gt;"/>
+      <Control Id="Rule" Type="Line" X="20" Y="107" Width="322" Height="0"/>
+      <Control Id="Help" Type="Text" X="20" Y="116" Width="322" Height="18" Text="{\WixUI_Font_Title}Need Help?"/>
+      <Control Id="Email" Type="Text" X="20" Y="136" Width="322" Height="16" Text="Email: [ARPCONTACT]"/>
+      <Control Id="Phone" Type="Text" X="20" Y="154" Width="322" Height="16" Text="Phone: [ARPHELPTELEPHONE]"/>
+    </Dialog>
+
     <Dialog Id="InstallDlg" Width="360" Height="190" Title="[ProductName] Setup">
       <Control Id="Install" Type="PushButton" X="196" Y="157" Width="70" Height="21" Default="yes" ElevationShield="yes" Text="&amp;Install">
         <Publish Property="OpenOnFinish" Value="1" Order="1"/>
@@ -25,6 +42,9 @@
       <Control Id="Scope" Type="Text" X="20" Y="103" Width="320" Height="38"
                Text="Setup replaces older copies and installs the app for everyone who uses this computer. Each person keeps their own saved passwords."/>
       <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
+      <Control Id="About" Type="PushButton" X="18" Y="157" Width="68" Height="21" Text="&amp;About">
+        <Publish Event="SpawnDialog" Value="AboutDlg"/>
+      </Control>
       <Control Id="Cancel" Type="PushButton" X="274" Y="157" Width="68" Height="21" Cancel="yes" Text="Cancel">
         <Publish Event="EndDialog" Value="Exit"/>
       </Control>
@@ -49,6 +69,9 @@
       <Control Id="RemoveInfo" Type="Text" X="106" Y="115" Width="236" Height="28"
                Text="Remove the app for everyone on this computer."/>
       <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
+      <Control Id="About" Type="PushButton" X="18" Y="157" Width="68" Height="21" Text="&amp;About">
+        <Publish Event="SpawnDialog" Value="AboutDlg"/>
+      </Control>
       <Control Id="Cancel" Type="PushButton" X="274" Y="157" Width="68" Height="21" Cancel="yes" Text="Cancel">
         <Publish Event="EndDialog" Value="Exit"/>
       </Control>
