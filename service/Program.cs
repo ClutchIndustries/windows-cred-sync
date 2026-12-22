@@ -84,7 +84,7 @@ internal static class Program
     {
         if (command == "STATUS") return "OK";
         var endpoints = SettingsStore.Read().Hosts.SelectMany(h => h.Endpoints)
-            .Where(e => e.CheckNetBios && e.Addresses.Count > 0).ToArray();
+            .Where(e => e.ManageLmhosts && e.Addresses.Count > 0).ToArray();
         if (command == "PRUNE")
         {
             await LmhostsFile.ApplyAsync(endpoints);

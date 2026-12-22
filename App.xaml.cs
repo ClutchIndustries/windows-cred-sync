@@ -135,15 +135,15 @@ public partial class App : Application
                     if (!credentials.Decided(login.Key(host.Name)))
                         new LoginWindow(host, login, credentials).ShowDialog();
 
-            await LmhostsClient.SendAsync("PRUNE", _stop.Token);
             if (settings.Hosts.Count == 0)
             {
+                await LmhostsClient.SendAsync("PRUNE", _stop.Token);
                 Update(State.Idle, "An administrator can add hosts in machine settings");
                 if (initial) OpenSettings();
                 return;
             }
 
-            Update(State.Working, "Checking connections…");
+            Update(State.Working, "Updating Windows Credential Manager…");
             var progress = new Progress<string>(message =>
             {
                 if (_state == State.Working) Update(State.Working, message);

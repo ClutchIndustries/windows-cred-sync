@@ -48,22 +48,34 @@ internal static class WindowsNetwork
         }
     }
 
-    public static void SaveCredential(string host, Login login, UserCredential credentialValue)
+    public static UserCredential SaveCredential(Host host, Login login, UserCredential value)
     {
-        WithPassword(credentialValue, (password, size) =>
+        if (login.Service == Service.SMB) value = value.ForSmb(host.Name);
+        WithPassword(value, (password, size) =>
         {
+            // Explorer looks up the server portion of a UNC path, independent of the share or drive.
             Credential credential = new()
             {
                 Type = login.Service == Service.Generic ? 1 : 2, // Generic or domain password
-                TargetName = login.Address(host),
-                UserName = credentialValue.Username,
+                UserName = value.Username,
                 CredentialBlob = password,
                 CredentialBlobSize = size,
                 Persist = 2 // CRED_PERSIST_LOCAL_MACHINE, scoped to this user
             };
-            if (!CredWriteW(ref credential, 0))
-                throw new Win32Exception(Marshal.GetLastWin32Error());
+            List<string> failures = [];
+            foreach (var target in login.Targets(host))
+            {
+                credential.TargetName = target;
+                if (!CredWriteW(ref credential, 0))
+                {
+                    var error = new Win32Exception(Marshal.GetLastWin32Error());
+                    failures.Add($"{target} · {error.Message} ({error.NativeErrorCode})");
+                }
+            }
+            if (failures.Count > 0)
+                throw new IOException($"Windows Credential Manager could not save {string.Join(Environment.NewLine, failures)}.");
         });
+        return value;
     }
 
     public static void Remap(Host host, string name, Share share, UserCredential login)

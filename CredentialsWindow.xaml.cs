@@ -9,7 +9,7 @@ public partial class CredentialsWindow : Window
 {
     private sealed record Row(Host Host, Login Login, string Choice)
     {
-        public string Title => $"{Host.Name} · {Login.Service} · {Login.Address(Host.Name)}";
+        public string Title => $"{Host.Name} · {Login.Service} · {string.Join(", ", Login.Targets(Host))}";
     }
 
     public event Action? Applied;

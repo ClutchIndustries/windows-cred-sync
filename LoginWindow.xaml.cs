@@ -7,6 +7,7 @@ public partial class LoginWindow : Window
 {
     private readonly string _host;
     private readonly Login? _existing;
+    private readonly Host? _configuredHost;
     private readonly UserCredentials? _credentials;
     private readonly UserCredential? _saved;
     public Login Result { get; private set; } = null!;
@@ -22,16 +23,17 @@ public partial class LoginWindow : Window
 
     internal LoginWindow(Host host, Login login, UserCredentials credentials) : this(host.Name, login)
     {
+        _configuredHost = host;
         _credentials = credentials;
         _saved = credentials.Get(login.Key(host.Name));
         Title = "Windows Cred Sync";
         Heading.Text = $"Your credentials for {host.Name}";
         RequirementEditor.Visibility = Visibility.Collapsed;
-        ManagedTarget.Text = $"{login.Service} · {login.Address(host.Name)}";
+        ManagedTarget.Text = $"{login.Service} · {string.Join(", ", login.Targets(host))}";
         ManagedHint.Text = login.Service switch
         {
             Service.SQL => $"TCP port {login.Target} is set by your administrator.",
-            Service.SMB => $"Skipping SMB also skips drive mappings for {host.Name}.",
+            Service.SMB => $@"A bare user name uses {host.Name.Split('.')[0]}\user. Skipping SMB skips drive mappings.",
             _ => "Your administrator sets the credential target."
         };
         Secret.Visibility = SkipButton.Visibility = Visibility.Visible;
@@ -45,7 +47,7 @@ public partial class LoginWindow : Window
     {
         try
         {
-            _credentials!.Save(_existing!.Key(_host), null);
+            _credentials!.Save(_configuredHost!, _existing!, null);
             Password.Clear();
             DialogResult = true;
         }
@@ -78,8 +80,12 @@ public partial class LoginWindow : Window
                 if (string.IsNullOrWhiteSpace(User.Text)) throw new ArgumentException("Enter a user name.");
                 using var password = Password.SecurePassword;
                 var blob = password.Length == 0 && _saved != null ? _saved.ProtectedPassword : WindowsNetwork.Protect(password);
-                _credentials.Save(_existing!.Key(_host), new(User.Text.Trim(), blob));
+                var value = new UserCredential(User.Text.Trim(), blob);
+                string? error = _credentials.Save(_configuredHost!, _existing!, value);
                 Password.Clear();
+                if (error != null)
+                    MessageBox.Show(this, $"Saved in Windows Cred Sync. Some Windows credentials could not be updated.\n\n{error}\n\nChoose Apply to retry.",
+                        "Credential saved locally", MessageBoxButton.OK, MessageBoxImage.Warning);
                 DialogResult = true;
                 return;
             }

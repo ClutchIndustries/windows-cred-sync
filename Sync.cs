@@ -6,8 +6,9 @@ internal static class Sync
 {
     public static async Task<SyncResult> ApplyAsync(Settings settings, UserCredentials credentials, IProgress<string> progress, CancellationToken token)
     {
+        var prune = LmhostsClient.SendAsync("PRUNE", token);
         var results = await Task.WhenAll(settings.Hosts.Select(host =>
-            Task.Run(() => ApplyHostAsync(host, credentials, progress, token), token)));
+            Task.Run(() => ApplyHostAsync(host, credentials, prune, progress, token), token)));
 
         List<string> details = results.Select(r => r.Details).ToList();
         int mapped = results.Sum(r => r.Mapped);
@@ -27,19 +28,7 @@ internal static class Sync
     }
 
     private static async Task<(bool Success, int Mapped, string Details)> ApplyHostAsync(
-        Host host, UserCredentials credentials, IProgress<string> progress, CancellationToken token)
-    {
-        string name;
-        try { name = await Prerequisites.WaitAsync(host, progress, token); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return (false, 0, $"{host.Name} · Skipped. {ex.Message}");
-        }
-        return ApplyVerifiedHost(host, name, credentials, progress, token);
-    }
-
-    internal static (bool Success, int Mapped, string Details) ApplyVerifiedHost(
-        Host host, string name, UserCredentials credentials, IProgress<string> progress, CancellationToken token)
+        Host host, UserCredentials credentials, Task prune, IProgress<string> progress, CancellationToken token)
     {
         List<string> errors = [];
         int saved = 0, mapped = 0;
@@ -48,25 +37,36 @@ internal static class Sync
         foreach (var login in host.Logins)
         {
             token.ThrowIfCancellationRequested();
-            var value = credentials.Get(login.Key(host.Name));
-            if (value == null)
-            {
-                skipped.Add(login.Service.ToString());
-                continue;
-            }
-            progress.Report($"{name} · Saving {login.Service} credentials");
+            progress.Report($"{host.Name} · Saving {login.Service} credentials");
             try
             {
-                WindowsNetwork.SaveCredential(name, login, value);
+                var value = credentials.RefreshWindows(host, login);
+                if (value == null)
+                {
+                    skipped.Add(login.Service.ToString());
+                    continue;
+                }
                 if (login.Service == Service.SMB) smb = value;
                 saved++;
             }
             catch (Exception ex)
             {
-                errors.Add($"{login.Service} ({login.Address(name)}) · {ex.Message}");
+                errors.Add($"{login.Service} · {ex.Message}");
             }
         }
-        if (smb != null)
+
+        // Local credential writes must work offline. Only use a verified name for network operations.
+        string? name = null;
+        try
+        {
+            await prune;
+            name = await Prerequisites.WaitAsync(host, progress, token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            errors.Add($"Connection check failed. {ex.Message}");
+        }
+        if (name != null && smb != null)
         {
             foreach (var share in host.Shares)
             {
@@ -80,7 +80,7 @@ internal static class Sync
                 catch (Exception ex) { errors.Add($"{share.Drive}: {ex.Message}"); }
             }
         }
-        var details = $"{name} · {saved}/{host.Logins.Count} credentials saved · {mapped}/{host.Shares.Count} drives mapped";
+        var details = $"{name ?? host.Name} · {saved}/{host.Logins.Count} credentials saved · {mapped}/{host.Shares.Count} drives mapped";
         if (skipped.Count > 0) details += $" · Skipped {string.Join(", ", skipped)}";
         if (smb == null && host.Shares.Count > 0) details += " · Drives require SMB credentials";
         foreach (var error in errors) details += $"\n    {error}";

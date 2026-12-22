@@ -63,9 +63,9 @@ internal static class ConnectionDiagnostics
         }
 
         string? pin = null;
-        if (endpoint.CheckNetBios)
+        if (endpoint.ManageLmhosts && endpoint.Addresses.Count > 0)
         {
-            log($"NetBIOS enabled · IP priority · {(endpoint.Addresses.Count == 0 ? "local resolution" : endpoint.ExpectedIp)}");
+            log($"LMHOSTS address priority · {endpoint.ExpectedIp}");
             pin = await Lmhosts.SelectPinAsync(endpoint, token, log);
             log(pin == null ? "Selection · local name resolution" : $"First responding IP · {pin}");
             try
@@ -86,8 +86,8 @@ internal static class ConnectionDiagnostics
         }
         else
         {
-            log("NetBIOS disabled · Allowed Windows addresses · " +
-                (endpoint.Addresses.Count == 0 ? "any resolved address" : endpoint.ExpectedIp));
+            log(endpoint.Addresses.Count == 0 ? "Using Windows name resolution" :
+                $"Allowed Windows addresses · {endpoint.ExpectedIp}");
         }
         await Prerequisites.ResolveAsync(endpoint, pin, token, log);
         return ready;

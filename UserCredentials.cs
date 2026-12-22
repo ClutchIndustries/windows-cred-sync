@@ -4,7 +4,13 @@ using System.Text.Json;
 
 namespace WindowsCredSync;
 
-internal sealed record UserCredential(string Username, byte[] ProtectedPassword);
+internal sealed record UserCredential(string Username, byte[] ProtectedPassword)
+{
+    // A bare SMB user is a local account on the primary server, even through a VPN alias.
+    internal UserCredential ForSmb(string server) =>
+        Username.Contains('\\') || Username.Contains('@')
+            ? this : this with { Username = $@"{server.Split('.')[0]}\{Username}" };
+}
 
 internal sealed class UserCredentials
 {
@@ -15,6 +21,8 @@ internal sealed class UserCredentials
 
     // A missing key still needs a decision. A saved null is an explicit skip.
     private readonly Dictionary<string, UserCredential?> _values;
+    // The sign-in prompts and the following sync share one snapshot.
+    private readonly Dictionary<string, UserCredential> _justWritten = new(StringComparer.OrdinalIgnoreCase);
     internal UserCredentials(Dictionary<string, UserCredential?> values) =>
         _values = new(values, StringComparer.OrdinalIgnoreCase);
     public bool Decided(string key) => _values.ContainsKey(key);
@@ -55,8 +63,16 @@ internal sealed class UserCredentials
         return result;
     }
 
-    public void Save(string key, UserCredential? value)
+    public UserCredential? RefreshWindows(Host host, Login login)
     {
+        string key = login.Key(host.Name);
+        if (_justWritten.TryGetValue(key, out var written)) return written;
+        return Get(key) is { } value ? WindowsNetwork.SaveCredential(host, login, value) : null;
+    }
+
+    public string? Save(Host host, Login login, UserCredential? value)
+    {
+        string key = login.Key(host.Name);
         Directory.CreateDirectory(Folder);
         var temp = Path.Combine(Folder, Path.GetRandomFileName());
         var updated = new Dictionary<string, UserCredential?>(_values, _values.Comparer) { [key] = value };
@@ -72,5 +88,12 @@ internal sealed class UserCredentials
             CryptographicOperations.ZeroMemory(json);
             File.Delete(temp);
         }
+        _justWritten.Remove(key);
+        if (value != null)
+        {
+            try { _justWritten[key] = WindowsNetwork.SaveCredential(host, login, value); }
+            catch (Exception ex) { return ex.Message; }
+        }
+        return null;
     }
 }

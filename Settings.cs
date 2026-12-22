@@ -15,6 +15,8 @@ public enum Service { SMB, SQL, RDP, Windows, Generic }
 public sealed record Login(Service Service, string Target)
 {
     public string Key(string host) => $"{host}/{Service}/{Address(host)}";
+    public IEnumerable<string> Targets(Host host) =>
+        host.Endpoints.Select(e => Address(e.Name)).Distinct(StringComparer.OrdinalIgnoreCase);
     public string Address(string host) => Service switch
     {
         Service.SMB => host,
@@ -61,7 +63,8 @@ public class HostEndpoint : INotifyPropertyChanged
                 Addresses.Add(new() { Ip = item });
         }
     }
-    public bool CheckNetBios { get; set; } = true;
+    [JsonPropertyName("CheckNetBios")]
+    public bool ManageLmhosts { get; set; } = true;
     public string Tunnel { get; set; } = "";
     public bool StartTunnel { get; set; }
 
@@ -72,8 +75,8 @@ public class HostEndpoint : INotifyPropertyChanged
         if (Name.Length is 0 or > 253 || IPAddress.TryParse(Name, out _) ||
             Name.Split('.').Any(label => !Regex.IsMatch(label, @"^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?$")))
             throw new InvalidDataException("Enter a valid computer name for each connection.");
-        if (CheckNetBios && (Name.Length > 15 || Name.Contains('.')))
-            throw new InvalidDataException($"{Name} needs a NetBIOS name of up to 15 characters. For DNS names, clear the NetBIOS option.");
+        if (ManageLmhosts && Addresses.Count > 0 && (Name.Length > 15 || Name.Contains('.')))
+            throw new InvalidDataException($"LMHOSTS requires a short name of up to 15 characters. For {Name}, clear the LMHOSTS option.");
         HashSet<string> seen = [];
         foreach (var address in Addresses)
         {
@@ -124,7 +127,7 @@ public sealed class Settings
                     throw new InvalidDataException($"Check the credential for {host.Name}. Wildcards are not supported.");
                 if (login.Service == Service.SQL && (!ushort.TryParse(login.Target, out var port) || port == 0 || port.ToString() != login.Target))
                     throw new InvalidDataException($"Enter a SQL port from 1 through 65535 for {host.Name}.");
-                foreach (var target in host.Endpoints.Select(e => login.Address(e.Name)).Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach (var target in login.Targets(host))
                     if (!targets.Add($"{login.Service == Service.Generic}/{target}"))
                         throw new InvalidDataException($"Multiple credentials would overwrite {target}.");
             }

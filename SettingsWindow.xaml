@@ -9,7 +9,7 @@
             <StackPanel>
                 <TextBlock Text="Computer name" Margin="0,0,0,4"/>
                 <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="253"/>
-                <CheckBox Content="Verify NetBIOS and manage LMHOSTS" IsChecked="{Binding CheckNetBios}" Margin="0,8"/>
+                <CheckBox Content="Manage LMHOSTS for pinned addresses" IsChecked="{Binding ManageLmhosts}" Margin="0,8"/>
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Content="+  IPv4 address" Click="AddAddress"/>
                     <TextBlock Text="IPv4 addresses (optional)" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -29,9 +29,9 @@
                 <TextBlock>
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
-                            <Setter Property="Text" Value="Use a short name. The first IP that answers ping overrides LMHOSTS for this PC. If none answer or the list is empty, Windows resolves the name locally."/>
+                            <Setter Property="Text" Value="For a short name, the first IP that answers ping is pinned in LMHOSTS. If none answer or the list is empty, Windows resolves the name normally."/>
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding CheckNetBios}" Value="False">
+                                <DataTrigger Binding="{Binding ManageLmhosts}" Value="False">
                                     <Setter Property="Text" Value="Use Windows name resolution. Leave the list empty for DHCP, or list all allowed IPv4 addresses."/>
                                 </DataTrigger>
                             </Style.Triggers>
