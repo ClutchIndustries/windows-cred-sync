@@ -13,4 +13,4 @@ version=${1#v}
 dotnet publish WindowsCredSync.csproj -c Release --self-contained true -o publish \
     -p:Version="$version" -p:PublishSingleFile=true \
     -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
-wixl -a x64 -D Version="$version" -o "publish/WindowsCredSync-$1-win-x64.msi" installer/WindowsCredSync.wxs
+wixl --ext ui -a x64 -D Version="$version" -o "publish/WindowsCredSync-$1-win-x64.msi" installer/WindowsCredSync.wxs

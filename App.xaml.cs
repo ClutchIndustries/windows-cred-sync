@@ -22,6 +22,20 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is ["--register-startup", var uiLevel])
+        {
+            try { SettingsStore.RegisterStartupEntry(); }
+            catch (Exception ex)
+            {
+                if (uiLevel == "5")
+                    MessageBox.Show($"Could not configure sign-in startup.\n\n{ex.Message}",
+                        "Windows Cred Sync", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Shutdown(1);
+                return;
+            }
+            Shutdown();
+            return;
+        }
         if (e.Args is ["--uninstall"])
         {
             SettingsStore.RemoveStartupEntry();
@@ -48,7 +62,12 @@ public partial class App : Application
         _tray.DoubleClick += (_, _) => OpenSettings();
         Update(State.Idle, _summary);
         _tray.Visible = true;
-        Apply(initial: true);
+        if (e.Args is ["--setup"])
+        {
+            Update(State.Idle, "Review your settings, then choose Save and apply");
+            OpenSettings();
+        }
+        else Apply(initial: true);
     }
 
     private void OpenSettings()
@@ -123,12 +142,9 @@ public partial class App : Application
     {
         using var image = new Bitmap(32, 32);
         using var graphics = Graphics.FromImage(image);
+        using var appIcon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
+        if (appIcon != null) graphics.DrawIcon(appIcon, new Rectangle(0, 0, 32, 32));
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        graphics.FillEllipse(Brushes.MidnightBlue, 0, 0, 31, 31);
-        using var pen = new Pen(Color.White, 2.8f) { LineJoin = LineJoin.Round };
-        graphics.DrawRectangle(pen, 6, 8, 18, 12);
-        graphics.DrawLine(pen, 15, 20, 15, 24);
-        graphics.DrawLine(pen, 11, 24, 19, 24);
         graphics.FillEllipse(Brushes.MidnightBlue, 15, 15, 18, 18);
         graphics.FillEllipse(state switch
         {

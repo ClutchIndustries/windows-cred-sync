@@ -118,6 +118,17 @@ internal static class SettingsStore
     private const string AppName = "WindowsCredSync";
     private static string StartupCommand => $"\"{Environment.ProcessPath}\" --logon";
 
+    public static void RegisterStartupEntry()
+    {
+        if (!Read().StartAtLogon)
+        {
+            RemoveStartupEntry();
+            return;
+        }
+        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+        key.SetValue(AppName, StartupCommand);
+    }
+
     public static void RemoveStartupEntry()
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);

@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Include xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <UI Id="SetupUI">
+    <TextStyle Id="Body" FaceName="Segoe UI" Size="9"/>
+    <TextStyle Id="Heading" FaceName="Segoe UI" Size="14" Bold="yes" Red="23" Green="45" Blue="66"/>
+    <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes"/>
+    <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12"/>
+    <Property Id="DefaultUIFont" Value="Body"/>
+    <DialogRef Id="ErrorDlg"/>
+    <DialogRef Id="FilesInUse"/>
+    <DialogRef Id="MsiRMFilesInUse"/>
+    <DialogRef Id="FatalError"/>
+    <DialogRef Id="UserExit"/>
+
+    <Dialog Id="InstallDlg" Width="360" Height="190" Title="[ProductName] Setup">
+      <Control Id="Install" Type="PushButton" X="196" Y="157" Width="70" Height="21" Default="yes" Text="&amp;Install">
+        <Publish Property="OpenOnFinish" Value="1" Order="1"/>
+        <Publish Event="EndDialog" Value="Return" Order="2"/>
+      </Control>
+      <Control Id="Logo" Type="Icon" X="18" Y="16" Width="36" Height="36" IconSize="48" FixedSize="yes" Text="SetupIcon"/>
+      <Control Id="Title" Type="Text" X="66" Y="15" Width="280" Height="22" Text="{\Heading}[ProductName]"/>
+      <Control Id="Version" Type="Text" X="66" Y="38" Width="275" Height="15" Text="[Manufacturer]   /   Version [ProductVersion]"/>
+      <Control Id="Intro" Type="Text" X="20" Y="67" Width="320" Height="32"
+               Text="Refresh your network credentials and map shared drives when you sign in to Windows."/>
+      <Control Id="Scope" Type="Text" X="20" Y="103" Width="320" Height="38"
+               Text="The app installs for your Windows account and starts at sign-in by default. You can change this in settings."/>
+      <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
+      <Control Id="Cancel" Type="PushButton" X="274" Y="157" Width="68" Height="21" Cancel="yes" Text="Cancel">
+        <Publish Event="EndDialog" Value="Exit"/>
+      </Control>
+    </Dialog>
+
+    <Dialog Id="MaintenanceDlg" Width="360" Height="190" Title="[ProductName] Setup">
+      <Control Id="Repair" Type="PushButton" X="18" Y="84" Width="76" Height="21" Default="yes" Text="&amp;Repair">
+        <Publish Event="ReinstallMode" Value="amus" Order="1"/>
+        <Publish Event="Reinstall" Value="ALL" Order="2"/>
+        <Publish Property="OpenOnFinish" Value="1" Order="3"/>
+        <Publish Event="EndDialog" Value="Return" Order="4"/>
+      </Control>
+      <Control Id="Logo" Type="Icon" X="18" Y="16" Width="36" Height="36" IconSize="48" FixedSize="yes" Text="SetupIcon"/>
+      <Control Id="Title" Type="Text" X="66" Y="15" Width="280" Height="22" Text="{\Heading}[ProductName]"/>
+      <Control Id="Version" Type="Text" X="66" Y="38" Width="275" Height="15" Text="Version [ProductVersion] is installed."/>
+      <Control Id="Quit" Type="Text" X="20" Y="62" Width="320" Height="20" Text="Quit the app from the system tray before continuing."/>
+      <Control Id="RepairInfo" Type="Text" X="106" Y="83" Width="236" Height="28"
+               Text="Restore the app and its shortcuts. Keep your saved settings."/>
+      <Control Id="Uninstall" Type="PushButton" X="18" Y="116" Width="76" Height="21" Text="&amp;Uninstall">
+        <Publish Event="NewDialog" Value="ConfirmRemoveDlg"/>
+      </Control>
+      <Control Id="RemoveInfo" Type="Text" X="106" Y="115" Width="236" Height="28"
+               Text="Remove the app from your Windows account."/>
+      <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
+      <Control Id="Cancel" Type="PushButton" X="274" Y="157" Width="68" Height="21" Cancel="yes" Text="Cancel">
+        <Publish Event="EndDialog" Value="Exit"/>
+      </Control>
+    </Dialog>
+
+    <Dialog Id="ConfirmRemoveDlg" Width="360" Height="190" Title="[ProductName] Setup">
+      <Control Id="Back" Type="PushButton" X="18" Y="157" Width="68" Height="21" Default="yes" Text="&amp;Back">
+        <Publish Event="NewDialog" Value="MaintenanceDlg"/>
+      </Control>
+      <Control Id="Title" Type="Text" X="20" Y="20" Width="320" Height="26" Text="{\Heading}Uninstall [ProductName]?"/>
+      <Control Id="Info" Type="Text" X="20" Y="58" Width="320" Height="34"
+               Text="Setup will remove the app, its Start menu shortcut and its sign-in entry."/>
+      <Control Id="Keep" Type="Text" X="20" Y="98" Width="320" Height="36"
+               Text="Your encrypted settings, saved Windows credentials and mapped drives will stay on this computer."/>
+      <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
+      <Control Id="Remove" Type="PushButton" X="190" Y="157" Width="76" Height="21" Text="&amp;Uninstall">
+        <Publish Event="Remove" Value="ALL" Order="1"/>
+        <Publish Event="EndDialog" Value="Return" Order="2"/>
+      </Control>
+      <Control Id="Cancel" Type="PushButton" X="274" Y="157" Width="68" Height="21" Cancel="yes" Text="Cancel">
+        <Publish Event="EndDialog" Value="Exit"/>
+      </Control>
+    </Dialog>
+
+    <Dialog Id="ProgressDlg" Width="360" Height="190" Title="[ProductName] Setup" Modeless="yes">
+      <Control Id="Cancel" Type="PushButton" X="274" Y="157" Width="68" Height="21" Default="yes" Cancel="yes" Text="Cancel">
+        <Publish Event="SpawnDialog" Value="CancelDlg"/>
+      </Control>
+      <Control Id="Title" Type="Text" X="20" Y="20" Width="320" Height="26" Text="{\Heading}[ProductName] Setup"/>
+      <Control Id="Info" Type="Text" X="20" Y="67" Width="320" Height="24" Text="Please wait while Windows applies your changes."/>
+      <Control Id="Bar" Type="ProgressBar" X="20" Y="96" Width="320" Height="12" Text="Progress">
+        <Subscribe Event="SetProgress" Attribute="Progress"/>
+      </Control>
+      <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
+    </Dialog>
+
+    <Dialog Id="ExitDialog" Width="360" Height="190" Title="[ProductName] Setup">
+      <Control Id="Finish" Type="PushButton" X="274" Y="157" Width="68" Height="21" Default="yes" Cancel="yes" Text="&amp;Finish">
+        <Publish Event="DoAction" Value="LaunchSettings" Condition="OpenOnFinish" Order="1"/>
+        <Publish Event="EndDialog" Value="Return" Order="2"/>
+      </Control>
+      <Control Id="Logo" Type="Icon" X="18" Y="16" Width="36" Height="36" IconSize="48" FixedSize="yes" Text="SetupIcon"/>
+      <Control Id="Title" Type="Text" X="66" Y="22" Width="275" Height="24" Text="{\Heading}Setup complete"/>
+      <Control Id="Ready" Type="Text" X="20" Y="70" Width="320" Height="48" Hidden="yes"
+               ShowCondition="OpenOnFinish" Text="[ProductName] is ready. Choose Finish to open settings."/>
+      <Control Id="Removed" Type="Text" X="20" Y="70" Width="320" Height="48" Hidden="yes"
+               ShowCondition="REMOVE OR &amp;Main=2" Text="[ProductName] has been uninstalled."/>
+      <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
+    </Dialog>
+
+    <InstallUISequence>
+      <Show Dialog="InstallDlg" Sequence="1210" Condition="NOT Installed AND NOT RESUME AND NOT REMOVE"/>
+      <Show Dialog="MaintenanceDlg" Sequence="1220" Condition="Installed AND NOT RESUME AND NOT Preselected AND NOT REMOVE AND NOT REINSTALL"/>
+      <Show Dialog="ProgressDlg" Before="ExecuteAction"/>
+      <Show Dialog="ExitDialog" OnExit="success"/>
+    </InstallUISequence>
+    <AdminUISequence>
+      <Show Dialog="ExitDialog" OnExit="success"/>
+    </AdminUISequence>
+  </UI>
+</Include>

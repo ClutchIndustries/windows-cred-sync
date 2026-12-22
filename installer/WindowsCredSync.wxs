@@ -7,7 +7,10 @@
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of Windows Cred Sync is already installed."/>
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/clutchindustries/windows-cred-sync"/>
-    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Icon Id="AppIcon.ico" SourceFile="WindowsCredSync.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico"/>
+    <Binary Id="SetupIcon" SourceFile="WindowsCredSync.ico"/>
+    <UIRef Id="SetupUI"/>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramMenuFolder"/>
@@ -30,10 +33,17 @@
       <ComponentRef Id="Application"/>
     </Feature>
 
+    <CustomAction Id="LaunchSettings" FileKey="AppExe" ExeCommand="--setup" Return="asyncNoWait"/>
+    <CustomAction Id="RegisterStartupEntry" FileKey="AppExe" ExeCommand="--register-startup [UILevel]"
+                  Return="ignore"/>
     <CustomAction Id="RemoveStartupEntry" FileKey="AppExe" ExeCommand="--uninstall"
                   Execute="deferred" Impersonate="yes" Return="ignore"/>
     <InstallExecuteSequence>
       <Custom Action="RemoveStartupEntry" After="RemoveShortcuts">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="RegisterStartupEntry" After="InstallFinalize">NOT (REMOVE~="ALL") AND (&amp;Main=3 OR REINSTALL)</Custom>
     </InstallExecuteSequence>
   </Product>
+  <Fragment>
+    <?include Setup.wxi ?>
+  </Fragment>
 </Wix>
