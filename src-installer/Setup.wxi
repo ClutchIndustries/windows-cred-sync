@@ -109,9 +109,8 @@
 
     <Dialog Id="ExitDialog" Width="360" Height="190" Title="[ProductName] Setup">
       <Control Id="Finish" Type="PushButton" X="274" Y="157" Width="68" Height="21" Default="yes" Cancel="yes" Text="&amp;Finish">
-        <Publish Property="SettingsExe" Value="[InstallFolder]WindowsCredSync.exe" Condition="OpenOnFinish AND NOT REMOVE" Order="1"/>
-        <Publish Event="DoAction" Value="LaunchSettings" Condition="OpenOnFinish AND NOT REMOVE" Order="2"/>
-        <Publish Event="EndDialog" Value="Return" Order="3"/>
+        <Publish Event="DoAction" Value="LaunchSettings" Condition="OpenOnFinish" Order="1"/>
+        <Publish Event="EndDialog" Value="Return" Order="2"/>
       </Control>
       <Control Id="Logo" Type="Icon" X="18" Y="16" Width="36" Height="36" IconSize="48" FixedSize="yes" Text="SetupIcon"/>
       <Control Id="Title" Type="Text" X="66" Y="22" Width="275" Height="24" Text="{\Heading}Setup complete"/>

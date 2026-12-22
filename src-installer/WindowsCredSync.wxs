@@ -19,13 +19,21 @@
     <UIRef Id="SetupUI"/>
 
     <Directory Id="TARGETDIR" Name="SourceDir">
-      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ClutchMenuFolder" Name="Clutch Industries">
+          <Component Id="MenuShortcut" Guid="4ECC9FB2-E8AC-40FD-A77D-A15625707C04" Win64="yes">
+            <Shortcut Id="StartMenu" Directory="ClutchMenuFolder" Name="Clutch Cred Sync"
+                      Target="[#AppExe]" WorkingDirectory="InstallFolder"/>
+            <RegistryValue Root="HKLM" Key="Software\Clutch Industries\Clutch Cred Sync"
+                           Name="StartMenu" Type="integer" Value="1" KeyPath="yes"/>
+            <RemoveFolder Id="RemoveClutchMenu" On="uninstall"/>
+          </Component>
+        </Directory>
+      </Directory>
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="InstallFolder" Name="Windows Cred Sync">
           <Component Id="Application" Guid="8B58C0A3-86A2-4080-8476-6C88D461B830" Win64="yes">
             <File Id="AppExe" Source="publish/WindowsCredSync.exe" KeyPath="yes"/>
-            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Clutch Cred Sync"
-                      Target="[#AppExe]" WorkingDirectory="InstallFolder"/>
             <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
                            Name="WindowsCredSync" Type="string" Value="&quot;[#AppExe]&quot; --logon"/>
             <RemoveFolder Id="InstallDirectory" On="uninstall"/>
@@ -43,11 +51,11 @@
     </Directory>
     <Feature Id="Main" Title="Clutch Cred Sync" Level="1">
       <ComponentRef Id="Application"/>
+      <ComponentRef Id="MenuShortcut"/>
       <ComponentRef Id="Resolver"/>
     </Feature>
 
-    <!-- The Finish dialog can run without an install action scheduled for AppExe. -->
-    <CustomAction Id="LaunchSettings" Property="SettingsExe" ExeCommand="--setup" Return="asyncNoWait"/>
+    <CustomAction Id="LaunchSettings" FileKey="AppExe" ExeCommand="--setup" Return="asyncNoWait"/>
   </Product>
   <Fragment>
     <?include Setup.wxi ?>

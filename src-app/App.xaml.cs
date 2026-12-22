@@ -32,6 +32,11 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is ["--restart-service"])
+        {
+            Shutdown(ServiceRestart.Run());
+            return;
+        }
         if (e.Args is ["--admin"])
         {
             try
@@ -63,7 +68,10 @@ public partial class App : Application
             }
         }
 
-        _show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\ClutchFrontier.WindowsCredSync", out bool first);
+        using var user = WindowsIdentity.GetCurrent();
+        _show = new EventWaitHandle(false, EventResetMode.AutoReset,
+            $"ClutchFrontier.WindowsCredSync.{user.User!.Value}",
+            new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = true }, out bool first);
         if (!first)
         {
             _show.Set();
@@ -154,6 +162,7 @@ public partial class App : Application
             _window.Closed += (_, _) => _window = null;
             _window.Applied += () => Apply();
             _window.RefreshRequested += Refresh;
+            _window.RestartRequested += RestartService;
             _window.ShowUpdate();
             _ = Updates.CheckAsync();
             UpdateWindow();
@@ -202,6 +211,24 @@ public partial class App : Application
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         catch (Exception ex) { Update(State.Error, "Could not apply settings", ex.Message); }
+    }
+
+    private async void RestartService()
+    {
+        if (_state == State.Working || _stop.IsCancellationRequested) return;
+        _checks?.Cancel();
+        Update(State.Working, "Restarting service…");
+        try { await ServiceRestart.RequestAsync(); }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Could not restart the Clutch Cred Sync service"); }
+        finally
+        {
+            if (!_stop.IsCancellationRequested)
+            {
+                Update(State.Idle, "Checking connections…");
+                Refresh();
+            }
+        }
     }
 
     private async void Refresh()

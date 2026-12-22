@@ -15,6 +15,7 @@ public partial class CredentialsWindow : Window
 
     public event Action? Applied;
     public event Action? RefreshRequested;
+    public event Action? RestartRequested;
     private readonly ObservableCollection<ConnectionStatus> _connections = [];
     private bool _busy;
 
@@ -72,7 +73,8 @@ public partial class CredentialsWindow : Window
 
     private void UpdateActions()
     {
-        Rows.IsEnabled = ApplyButton.IsEnabled = ConfigureButton.IsEnabled = RefreshButton.IsEnabled = !_busy && _run == null;
+        Rows.IsEnabled = ApplyButton.IsEnabled = ConfigureButton.IsEnabled =
+            RefreshButton.IsEnabled = RestartButton.IsEnabled = !_busy && _run == null;
         RunButton.IsEnabled = !_busy || _run != null;
         CopyButton.IsEnabled = _run == null && Report.Text.Length > 0;
     }
@@ -81,6 +83,8 @@ public partial class CredentialsWindow : Window
         ((App)Application.Current).ShowAbout();
 
     private void RefreshConnections(object sender, RoutedEventArgs e) => RefreshRequested?.Invoke();
+
+    private void RestartService(object sender, RoutedEventArgs e) => RestartRequested?.Invoke();
 
     private void CloseWindow(object sender, RoutedEventArgs e) => Close();
 
