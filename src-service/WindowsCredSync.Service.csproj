@@ -10,7 +10,6 @@
     <Product>Windows Cred Sync LMHOSTS Service</Product>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../src-app/Shared/Lmhosts.cs"/>
-    <Compile Include="../src-app/Shared/Settings.cs"/>
+    <Compile Include="../src-app/Shared/*.cs"/>
   </ItemGroup>
 </Project>

@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,18 +14,30 @@ public partial class CredentialsWindow : Window
     }
 
     public event Action? Applied;
+    public event Action? RefreshRequested;
+    private readonly ObservableCollection<ConnectionStatus> _connections = [];
+    private bool _busy;
 
     public CredentialsWindow()
     {
         InitializeComponent();
-        Refresh();
+        Connections.ItemsSource = _connections;
+        LoadSettings(SettingsStore.Read());
+        Closed += (_, _) => _run?.Cancel();
     }
 
-    private void Refresh()
+    internal void LoadSettings(Settings settings)
     {
-        var settings = SettingsStore.Read();
+        _connections.Clear();
+        foreach (var host in settings.Hosts) _connections.Add(new(host, null));
+        LoadCredentials();
+    }
+
+    private void LoadCredentials()
+    {
         var credentials = UserCredentials.Read();
-        var rows = (from host in settings.Hosts
+        var rows = (from connection in _connections
+                    let host = connection.Host
                     from login in host.Logins
                     let key = login.Key(host.Name)
                     select new Row(host, login, credentials.Get(key)?.Username ??
@@ -33,20 +46,36 @@ public partial class CredentialsWindow : Window
         Empty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    public void ShowStatus(string status, string details, bool busy, bool failed)
+    internal void ShowStatus(string status, string details, IReadOnlyDictionary<string, HostResult> results,
+        bool busy, bool failed)
     {
         Status.Text = status;
-        Status.Foreground = failed ? Brushes.LightSalmon : Brushes.White;
+        Status.Foreground = failed ? Brushes.Firebrick : (Brush)FindResource("Ink");
         Details.Text = details;
-        DetailsPanel.Visibility = details.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        Rows.IsEnabled = ApplyButton.IsEnabled = ConfigureButton.IsEnabled = TestButton.IsEnabled = !busy;
+        Details.Visibility = details.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        for (int i = 0; i < _connections.Count; i++)
+        {
+            var current = _connections[i];
+            var result = results.GetValueOrDefault(current.Name);
+            if (current.Result != result) _connections[i] = current with { Result = result };
+        }
+        _busy = busy;
+        UpdateActions();
+    }
+
+    private void UpdateActions()
+    {
+        Rows.IsEnabled = ApplyButton.IsEnabled = ConfigureButton.IsEnabled = RefreshButton.IsEnabled = !_busy && _run == null;
+        RunButton.IsEnabled = !_busy || _run != null;
+        CopyButton.IsEnabled = _run == null && Report.Text.Length > 0;
     }
 
     private void About(object sender, RoutedEventArgs e) =>
         new AboutWindow { Owner = this }.ShowDialog();
 
-    private void TestConnections(object sender, RoutedEventArgs e) =>
-        new DiagnosticsWindow { Owner = this }.ShowDialog();
+    private void RefreshConnections(object sender, RoutedEventArgs e) => RefreshRequested?.Invoke();
+
+    private void CloseWindow(object sender, RoutedEventArgs e) => Close();
 
     private void Change(object sender, RoutedEventArgs e)
     {
@@ -54,7 +83,7 @@ public partial class CredentialsWindow : Window
         {
             var row = (Row)((Button)sender).DataContext;
             var dialog = new LoginWindow(row.Host, row.Login, UserCredentials.Read()) { Owner = this };
-            if (dialog.ShowDialog() == true) Refresh();
+            if (dialog.ShowDialog() == true) LoadCredentials();
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, Title); }
     }
@@ -68,8 +97,8 @@ public partial class CredentialsWindow : Window
                 { UseShellExecute = true, Verb = "runas" });
             if (editor == null) return;
             await editor.WaitForExitAsync();
-            Refresh();
-            await LmhostsClient.SendAsync("PRUNE", CancellationToken.None);
+            Tabs.SelectedItem = StatusTab;
+            RefreshRequested?.Invoke();
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, Title); }
@@ -78,7 +107,7 @@ public partial class CredentialsWindow : Window
 
     private void Apply(object sender, RoutedEventArgs e)
     {
-        Close();
+        Tabs.SelectedItem = StatusTab;
         Applied?.Invoke();
     }
 }

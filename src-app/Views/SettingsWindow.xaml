@@ -5,43 +5,66 @@
     Title="Windows Cred Sync · Machine settings" Width="930" Height="790" MinWidth="760" MinHeight="580"
     Background="#F3F6F9" Foreground="{StaticResource Ink}" WindowStartupLocation="CenterScreen">
     <Window.Resources>
-        <DataTemplate x:Key="ConnectionEditor">
-            <StackPanel>
-                <TextBlock Text="Computer name" Margin="0,0,0,4"/>
-                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="253"/>
-                <CheckBox Content="Manage LMHOSTS for pinned addresses" IsChecked="{Binding ManageLmhosts}" Margin="0,8"/>
+        <DataTemplate x:Key="MethodEditor">
+            <StackPanel Margin="0,12,0,0">
+                <Separator Margin="0,0,0,10"/>
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="+  IPv4 address" Click="AddAddress"/>
-                    <TextBlock Text="IPv4 addresses (optional)" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <CheckBox x:Name="EnabledMethod" DockPanel.Dock="Left" VerticalAlignment="Center" Content="Enabled" IsChecked="{Binding Enabled}" Margin="0,0,12,0"/>
+                    <Button DockPanel.Dock="Right" Content="Remove" Click="RemoveMethod"/>
+                    <Button DockPanel.Dock="Right" Content="Down" Click="MoveMethod" Tag="1" Margin="6,0"/>
+                    <Button DockPanel.Dock="Right" Content="Up" Click="MoveMethod" Tag="-1" Margin="6,0,0,0"/>
+                    <ComboBox x:Name="Kind" SelectedValuePath="Tag" SelectedValue="{Binding Kind}">
+                        <ComboBoxItem Content="Cloudflare WARP" Tag="{x:Static local:MethodKind.Warp}"/>
+                        <ComboBoxItem Content="WireGuard" Tag="{x:Static local:MethodKind.WireGuard}"/>
+                        <ComboBoxItem Content="Direct IP · ping" Tag="{x:Static local:MethodKind.Direct}"/>
+                        <ComboBoxItem Content="Local NetBIOS" Tag="{x:Static local:MethodKind.NetBios}"/>
+                        <ComboBoxItem Content="Windows lookup" Tag="{x:Static local:MethodKind.Windows}"/>
+                    </ComboBox>
                 </DockPanel>
-                <ItemsControl ItemsSource="{Binding Addresses}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <DockPanel Margin="0,6,0,0">
-                                <Button DockPanel.Dock="Right" Content="Remove" Click="RemoveAddress"/>
-                                <Button DockPanel.Dock="Right" Content="Down" Click="MoveAddress" Tag="1" Margin="6,0"/>
-                                <Button DockPanel.Dock="Right" Content="Up" Click="MoveAddress" Tag="-1" Margin="6,0,0,0"/>
-                                <TextBox Text="{Binding Ip, UpdateSourceTrigger=PropertyChanged}" MaxLength="15"/>
-                            </DockPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock>
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
-                            <Setter Property="Text" Value="For a short name, the first IP that answers ping is pinned in LMHOSTS. If none answer or the list is empty, Windows resolves the name normally."/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding ManageLmhosts}" Value="False">
-                                    <Setter Property="Text" Value="Use Windows name resolution. Leave the list empty for DHCP, or list all allowed IPv4 addresses."/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-                <TextBlock Text="WireGuard tunnel (optional)" Margin="0,10,0,4"/>
-                <TextBox Text="{Binding Tunnel, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"/>
-                <CheckBox Content="Try to start the installed tunnel service" IsChecked="{Binding StartTunnel}" Margin="0,6,0,0"/>
+                <StackPanel x:Name="WireGuard" Visibility="Collapsed">
+                    <TextBlock Text="Installed WireGuard tunnel name" Margin="0,8,0,3"/>
+                    <TextBox Text="{Binding Tunnel, UpdateSourceTrigger=PropertyChanged}" MaxLength="32"/>
+                    <CheckBox Content="Try to start this tunnel when needed" IsChecked="{Binding StartTunnel}" Margin="0,6,0,0"/>
+                </StackPanel>
+                <StackPanel x:Name="Address">
+                    <TextBlock x:Name="AddressLabel" Text="Destination IPv4 address (leave blank for lookup)" Margin="0,8,0,3"/>
+                    <TextBox Text="{Binding Ip, UpdateSourceTrigger=PropertyChanged}" MaxLength="15"/>
+                </StackPanel>
+                <TextBlock x:Name="Trust" Style="{StaticResource Hint}" Text="Only eligible when Windows routes the destination through this tunnel."/>
+                <Expander Header="Lookup name and address restrictions" Margin="0,4,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Alternative name for lookup and credentials (optional)" Margin="0,6,0,3"/>
+                        <TextBox Text="{Binding Alias, UpdateSourceTrigger=PropertyChanged}" MaxLength="253"/>
+                        <TextBlock Text="Allowed IPv4 addresses (optional, comma-separated)" Margin="0,6,0,3"/>
+                        <TextBox Text="{Binding AllowedIps, UpdateSourceTrigger=PropertyChanged}"/>
+                    </StackPanel>
+                </Expander>
             </StackPanel>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Kind" Property="SelectedValue" Value="{x:Static local:MethodKind.WireGuard}">
+                    <Setter TargetName="WireGuard" Property="Visibility" Value="Visible"/>
+                </Trigger>
+                <Trigger SourceName="Kind" Property="SelectedValue" Value="{x:Static local:MethodKind.Direct}">
+                    <Setter TargetName="AddressLabel" Property="Text" Value="Destination IPv4 address"/>
+                    <Setter TargetName="Trust" Property="Text" Value="Trust any device that answers ping at this IP. The server name is not checked."/>
+                </Trigger>
+                <Trigger SourceName="Kind" Property="SelectedValue" Value="{x:Static local:MethodKind.NetBios}">
+                    <Setter TargetName="Address" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Trust" Property="Text" Value="Trust local NetBIOS replies for the short name, including on unfamiliar networks."/>
+                </Trigger>
+                <Trigger SourceName="Kind" Property="SelectedValue" Value="{x:Static local:MethodKind.Windows}">
+                    <Setter TargetName="Address" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Trust" Property="Text" Value="Trust Windows resolution. With managed entries, look up DNS independently of overrides."/>
+                </Trigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding SelectedValue, ElementName=Kind}" Value="{x:Static local:MethodKind.NetBios}"/>
+                        <Condition Binding="{Binding DataContext.AllowNetBiosDiscovery, RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="EnabledMethod" Property="IsEnabled" Value="False"/>
+                    <Setter TargetName="Trust" Property="Text" Value="Local NetBIOS discovery is off for all hosts. This method will be skipped."/>
+                </MultiDataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
     </Window.Resources>
     <DockPanel>
@@ -53,7 +76,8 @@
                 </StackPanel>
                 <StackPanel>
                     <CheckBox Content="Start at Windows sign-in" IsChecked="{Binding StartAtLogon}"/>
-                    <TextBlock Style="{StaticResource Hint}" Margin="0" Text="Users provide their own credentials at sign-in."/>
+                    <CheckBox Content="Allow local NetBIOS discovery for all hosts" IsChecked="{Binding AllowNetBiosDiscovery}" Margin="0,6,0,0"
+                              ToolTip="Clear to skip Local NetBIOS during sync and tests, and use only DNS or HOSTS for name checks. This does not change Windows network settings."/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -107,24 +131,32 @@
                                 <Button DockPanel.Dock="Right" Content="Remove host" Click="RemoveHost"/>
                                 <TextBlock Text="Connections" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,12"
-                                       Text="The first verified name is used for this host's credentials and drives. Add a second name if the server uses a different name on VPN."/>
-                            <ContentControl x:Name="PrimaryConnection" Content="{Binding}" ContentTemplate="{StaticResource ConnectionEditor}"/>
-                            <ItemsControl ItemsSource="{Binding Alternatives}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel>
-                                            <Separator Margin="0,14,0,10"/>
-                                            <DockPanel Margin="0,0,0,6">
-                                                <Button DockPanel.Dock="Right" Content="Remove name" Click="RemoveAlternative"/>
-                                                <TextBlock Text="Alternative connection" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                            </DockPanel>
-                                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ConnectionEditor}"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Button Content="+  Alternative name" HorizontalAlignment="Left" Click="AddAlternative" Margin="0,12,0,0"/>
+                            <TextBlock Text="Computer name used by applications and drives" Margin="0,0,0,4"/>
+                            <TextBox x:Name="PrimaryConnection" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="253"/>
+                            <CheckBox Content="Manage HOSTS for this name" IsChecked="{Binding UseHosts}" Margin="0,10,0,6"/>
+                            <CheckBox Content="Manage LMHOSTS for this NetBIOS short name" IsChecked="{Binding UseLmhosts}"/>
+                            <TextBlock Text="Connection priority" Style="{StaticResource Heading}" Margin="0,18,0,0"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="Try enabled methods from top to bottom. Hold the current connection until it fails unless you choose immediate switching."/>
+                            <CheckBox Content="Switch immediately when a higher priority method is available" IsChecked="{Binding PreferPriority}"/>
+                            <ItemsControl ItemsSource="{Binding Methods}" ItemTemplate="{StaticResource MethodEditor}"/>
+                            <Button Content="+  Add method" HorizontalAlignment="Left" Click="AddMethod" Margin="0,12,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Required services" Style="{StaticResource Heading}"/>
+                            <CheckBox Content="Require SMB even without mapped drives" IsChecked="{Binding RequireSmb}" Margin="0,8,0,0"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="Drives always require SMB. For SQL, enter the instance name alone (such as SQLEXPRESS) or the fixed TCP port your application uses. Leave both blank to skip SQL."/>
+                            <UniformGrid Columns="2">
+                                <StackPanel Margin="0,0,6,0">
+                                    <TextBlock Text="SQL instance" Margin="0,0,0,3"/>
+                                    <TextBox Text="{Binding SqlInstance, UpdateSourceTrigger=PropertyChanged}" MaxLength="16"/>
+                                </StackPanel>
+                                <StackPanel Margin="6,0,0,0">
+                                    <TextBlock Text="SQL TCP port" Margin="0,0,0,3"/>
+                                    <TextBox Text="{Binding SqlPort, UpdateSourceTrigger=PropertyChanged}" MaxLength="5"/>
+                                </StackPanel>
+                            </UniformGrid>
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource Card}">

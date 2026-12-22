@@ -1,8 +1,11 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace WindowsCredSync;
@@ -19,6 +22,12 @@ public partial class App : Application
     private State _state;
     private string _summary = "Waiting for setup";
     private string _details = "";
+    private RouteWatch? _routes;
+    private CancellationTokenSource? _checks;
+    private DateTime _modified;
+    private readonly DispatcherTimer _settingsTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly Dictionary<string, HostResult> _results = new();
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -36,23 +45,8 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        if (e.Args is ["--migrate"] or ["--logon"])
+        if (e.Args is ["--logon"])
         {
-            try { LegacyInstall.RemoveForCurrentUser(); }
-            catch (Exception ex)
-            {
-                if (e.Args is ["--migrate"])
-                {
-                    Shutdown(1);
-                    return;
-                }
-                MessageBox.Show(ex.Message, "Windows Cred Sync", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-            if (e.Args is ["--migrate"])
-            {
-                Shutdown();
-                return;
-            }
             try
             {
                 if (!SettingsStore.Read().StartAtLogon)
@@ -80,7 +74,7 @@ public partial class App : Application
             Dispatcher.BeginInvoke(OpenSettings), null, Timeout.Infinite, false);
 
         var menu = new Forms.ContextMenuStrip();
-        _reapply = menu.Items.Add("Refresh connections", null, (_, _) => Apply());
+        _reapply = menu.Items.Add("Refresh connections", null, (_, _) => Refresh());
         menu.Items.Add("Open settings", null, (_, _) => OpenSettings());
         menu.Items.Add("About", null, (_, _) => new AboutWindow { WindowStartupLocation = WindowStartupLocation.CenterScreen }.ShowDialog());
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -92,10 +86,22 @@ public partial class App : Application
         };
         Update(State.Idle, _summary);
         _tray.Visible = true;
+        _routes = new RouteWatch(Changed);
+        NetworkChange.NetworkAddressChanged += AddressChanged;
+        NetworkChange.NetworkAvailabilityChanged += AvailabilityChanged;
+        SystemEvents.PowerModeChanged += PowerChanged;
+        _debounce.Tick += (_, _) => Refresh();
+        _modified = SettingsStore.Modified;
+        _settingsTimer.Tick += (_, _) =>
+        {
+            if (SettingsStore.Modified != _modified) Changed();
+        };
+        _settingsTimer.Start();
         if (e.Args is ["--setup"])
         {
             Update(State.Idle, "Review your sign-ins and connections");
             OpenSettings();
+            Refresh();
         }
         else Apply(initial: e.Args is not ["--logon"]);
     }
@@ -114,6 +120,7 @@ public partial class App : Application
 
             _window.Closed += (_, _) => _window = null;
             _window.Applied += () => Apply();
+            _window.RefreshRequested += Refresh;
             UpdateWindow();
             _window.Show();
         }
@@ -121,9 +128,26 @@ public partial class App : Application
         _window.Activate();
     }
 
+    private void AddressChanged(object? sender, EventArgs e) => Changed();
+    private void AvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e) => Changed();
+    private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume) Changed();
+    }
+
+    private void Changed() => Dispatcher.BeginInvoke(() =>
+    {
+        if (_stop.IsCancellationRequested) return;
+        _checks?.Cancel();
+        _debounce.Stop();
+        _debounce.Start();
+    });
+
     private async void Apply(bool initial = false)
     {
         if (_state == State.Working) return;
+        _checks?.Cancel();
+        _results.Clear();
         try
         {
             var settings = SettingsStore.Read();
@@ -132,40 +156,78 @@ public partial class App : Application
             foreach (var host in settings.Hosts)
                 foreach (var login in host.Logins)
                     if (!credentials.Decided(login.Key(host.Name)))
-                        new LoginWindow(host, login, credentials).ShowDialog();
-
-            if (settings.Hosts.Count == 0)
-            {
-                await LmhostsClient.SendAsync("PRUNE", _stop.Token);
-                Update(State.Idle, "Ask your administrator to set up connections for this computer.");
-                if (initial) OpenSettings();
-                return;
-            }
+                        new LoginWindow(host, login, credentials) { Owner = _window }.ShowDialog();
 
             Update(State.Working, "Updating your saved sign-ins…");
-            var progress = new Progress<string>(message =>
-            {
-                if (_state == State.Working) Update(State.Working, message);
-            });
-            var result = await Sync.ApplyAsync(settings, credentials, progress, _stop.Token);
-            if (result.DrivesChanged)
-            {
-                Update(State.Working, "Restarting File Explorer to show your drives…");
-                try { await new ExplorerRestartWindow().RestartAsync(_stop.Token); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    Update(State.Error, "File Explorer couldn't restart. Sign out and back in to see your drives.",
-                        $"{result.Details}\n{ex.Message}");
-                    return;
-                }
-            }
-            Update(result.Success ? State.Ready : State.Error, result.Summary, result.Details);
+            await Task.WhenAll(settings.Hosts.Select(host => Task.Run(() =>
+                Sync.For(host).RefreshAsync(host, credentials, _stop.Token))));
+            Update(State.Idle, "Sign-ins updated");
+            Refresh();
+            if (initial && settings.Hosts.Count == 0) OpenSettings();
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         catch (Exception ex) { Update(State.Error, "Could not apply settings", ex.Message); }
     }
 
-    private void Update(State state, string summary, string details = "")
+    private async void Refresh()
+    {
+        _debounce.Stop();
+        if (_state == State.Working || _stop.IsCancellationRequested) return;
+        _checks?.Cancel();
+        _checks?.Dispose();
+        _checks = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        var token = _checks.Token;
+        try
+        {
+            _modified = SettingsStore.Modified;
+            var settings = SettingsStore.Read();
+            _results.Clear();
+            _window?.LoadSettings(settings);
+            Update(State.Idle, "Checking connections…");
+            if (settings.Hosts.Count == 0)
+            {
+                await LmhostsClient.SendAsync("PRUNE", token);
+                if (!token.IsCancellationRequested) Update(State.Idle, "Ask your administrator to set up connections for this computer.");
+                return;
+            }
+            foreach (var host in settings.Hosts) _ = MonitorAsync(host, settings.Hosts.Count, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { if (!token.IsCancellationRequested) Update(State.Error, "Could not check connections", ex.Message, true); }
+    }
+
+    private async Task MonitorAsync(Host host, int count, CancellationToken token)
+    {
+        int retry = 3;
+        try
+        {
+            while (true)
+            {
+                HostResult result;
+                try
+                {
+                    result = await Task.Run(() => Sync.For(host).CheckAsync(host, UserCredentials.Read(), false, token), token);
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    result = new(new(null, [ex.Message], DateTimeOffset.Now, "Connection check failed"), false, []);
+                }
+                token.ThrowIfCancellationRequested();
+                _results[host.Name] = result;
+                bool failed = _results.Values.Any(r => !r.Success);
+                int ready = _results.Values.Count(r => r.Success);
+                string summary = $"{ready} of {count} hosts ready";
+                if (count == 1) summary = failed ? "Connection needs attention" : "Connection ready";
+                Update(failed ? State.Error : ready == count ? State.Ready : State.Idle, summary, quiet: true);
+                if (result.Available) retry = 3;
+                await Task.Delay(TimeSpan.FromSeconds(result.Available ? 15 : retry), token);
+                if (!result.Available) retry = Math.Min(60, retry * 2);
+            }
+        }
+        catch (Exception) when (token.IsCancellationRequested) { }
+    }
+
+    private void Update(State state, string summary, string details = "", bool quiet = false)
     {
         if (_tray == null) return;
         if (_tray.Icon == null || state != _state)
@@ -179,11 +241,11 @@ public partial class App : Application
         string label = "Windows Cred Sync\n" + summary;
         _tray.Text = label.Length > 125 ? label[..124] + "…" : label;
         UpdateWindow();
-        if (state == State.Error)
+        if (!quiet && state == State.Error)
             _tray.ShowBalloonTip(5000, "Windows Cred Sync", summary, Forms.ToolTipIcon.Warning);
     }
 
-    private void UpdateWindow() => _window?.ShowStatus(_summary, _details, _state == State.Working, _state == State.Error);
+    private void UpdateWindow() => _window?.ShowStatus(_summary, _details, _results, _state == State.Working, _state == State.Error);
 
     private static Icon DrawIcon(State state)
     {
@@ -213,6 +275,12 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _stop.Cancel();
+        _debounce.Stop();
+        _settingsTimer.Stop();
+        _routes?.Dispose();
+        NetworkChange.NetworkAddressChanged -= AddressChanged;
+        NetworkChange.NetworkAvailabilityChanged -= AvailabilityChanged;
+        SystemEvents.PowerModeChanged -= PowerChanged;
         _listener?.Unregister(null);
         _show?.Dispose();
         if (_tray != null)

@@ -41,7 +41,7 @@ public sealed record Login(Service Service, string Target)
 
     public string Key(string host) => $"{host}/{Service}/{Address(host)}";
     public IEnumerable<string> Targets(Host host) =>
-        host.Endpoints.Select(e => Address(e.Name)).Distinct(StringComparer.OrdinalIgnoreCase);
+        host.Names.Select(Address).Distinct(StringComparer.OrdinalIgnoreCase);
     public string Address(string host) => Service switch
     {
         Service.SMB => host,
@@ -57,11 +57,7 @@ public sealed class Share
     public string Remote(string host) => $@"\\{host}\{Path}";
 }
 
-public sealed class PinnedAddress
-{
-    public string Ip { get; set; } = "";
-}
-
+// The pre-methods format stored its first endpoint directly on the host.
 public class HostEndpoint : INotifyPropertyChanged
 {
     public string Name
@@ -74,65 +70,92 @@ public class HostEndpoint : INotifyPropertyChanged
         }
     } = "";
     public event PropertyChangedEventHandler? PropertyChanged;
-    [JsonIgnore]
-    public ObservableCollection<PinnedAddress> Addresses { get; } = [];
-    public string ExpectedIp
-    {
-        get => string.Join(", ", Addresses.Select(a => a.Ip));
-        set
-        {
-            Addresses.Clear();
-            if (string.IsNullOrWhiteSpace(value)) return;
-            foreach (string item in value.Split(',', StringSplitOptions.TrimEntries))
-                Addresses.Add(new() { Ip = item });
-        }
-    }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExpectedIp { get; set; }
     [JsonPropertyName("CheckNetBios")]
-    public bool ManageLmhosts { get; set; } = true;
-    public string Tunnel { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ManageLmhosts { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Tunnel { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StartTunnel { get; set; }
 
-    internal void Validate()
+    internal static void ValidateName(string name)
     {
-        Name = Name.Trim();
-        Tunnel = Tunnel.Trim();
-        if (Name.Length is 0 or > 253 || IPAddress.TryParse(Name, out _) ||
-            Name.Split('.').Any(label => !Regex.IsMatch(label, @"^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?$")))
+        if (name.Length is 0 or > 253 || IPAddress.TryParse(name, out _) ||
+            name.Split('.').Any(label => !Regex.IsMatch(label, @"^[a-zA-Z0-9_](?:[a-zA-Z0-9_-]{0,61}[a-zA-Z0-9_])?$")))
             throw new InvalidDataException("Enter a valid computer name for each connection.");
-        if (ManageLmhosts && Addresses.Count > 0 && (Name.Length > 15 || Name.Contains('.')))
-            throw new InvalidDataException($"LMHOSTS requires a short name of up to 15 characters. For {Name}, clear the LMHOSTS option.");
-        HashSet<string> seen = [];
-        foreach (var address in Addresses)
-        {
-            address.Ip = address.Ip.Trim();
-            if (!Lmhosts.IsAddress(address.Ip))
-                throw new InvalidDataException($"Enter a valid IPv4 address for {Name} or remove the row.");
-            if (!seen.Add(address.Ip))
-                throw new InvalidDataException($"{address.Ip} is listed twice for {Name}.");
-        }
-        if (Tunnel.Length > 0 && !Regex.IsMatch(Tunnel, @"^[a-zA-Z0-9_=+.-]{1,32}$"))
-            throw new InvalidDataException($"Check the WireGuard tunnel name for {Name}.");
     }
 }
 
-// Keep the primary connection at the original location in saved configurations.
-public sealed class Host : HostEndpoint, IJsonOnDeserialized
+public sealed class Host : HostEndpoint, IJsonOnDeserialized, IJsonOnDeserializing
 {
-    public ObservableCollection<HostEndpoint> Alternatives { get; set; } = [];
-    internal IEnumerable<HostEndpoint> Endpoints => Alternatives.Prepend(this);
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HostEndpoint[]? Alternatives { get; set; }
+    public ObservableCollection<ConnectionMethod> Methods { get; set; } = [new()];
+    public bool PreferPriority { get; set; }
+    public bool UseHosts { get; set; } = true;
+    public bool UseLmhosts { get; set; }
+    public bool RequireSmb { get; set; }
+    public string SqlInstance { get; set; } = "";
+    public string SqlPort { get; set; } = "";
+    // Snapshot the machine policy when reading settings. Changing it invalidates old pipe requests.
+    internal bool AllowNetBiosDiscovery { get; set; } = true;
+    internal bool Allows(ConnectionMethod method) =>
+        method.Enabled && (AllowNetBiosDiscovery || method.Kind != MethodKind.NetBios);
+    internal string Revision => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        JsonSerializer.SerializeToUtf8Bytes(new { Host = this, AllowNetBiosDiscovery })));
+    internal IEnumerable<string> Names => Methods.Select(m => m.Lookup(Name)).Prepend(Name)
+        .Distinct(StringComparer.OrdinalIgnoreCase);
     public ObservableCollection<Login> Logins { get; set; } = [];
     public ObservableCollection<Share> Shares { get; set; } = [];
+
+    void IJsonOnDeserializing.OnDeserializing() => Methods = null!;
 
     void IJsonOnDeserialized.OnDeserialized()
     {
         foreach (var login in Logins.Where(l => l == null || !Enum.IsDefined(l.Service)).ToArray())
             Logins.Remove(login);
+        if (Methods != null) return;
+        Methods = [];
+        UseHosts = Alternatives is { Length: > 0 };
+        PreferPriority = true;
+        foreach (var old in (Alternatives ?? []).Prepend(this))
+        {
+            bool pinned = old.ManageLmhosts != false && !string.IsNullOrWhiteSpace(old.ExpectedIp);
+            UseLmhosts |= pinned && old == this;
+            UseHosts |= pinned;
+            string tunnel = old.Tunnel?.Trim() ?? "";
+            string[] ips = pinned ? old.ExpectedIp!.Split(',', StringSplitOptions.TrimEntries) : [""];
+            foreach (string ip in ips)
+                Methods.Add(new()
+                {
+                    Kind = tunnel != "" ? MethodKind.WireGuard : pinned ? MethodKind.Direct : MethodKind.Windows,
+                    Alias = old == this ? "" : old.Name.Trim(),
+                    Ip = ip, AllowedIps = pinned ? "" : old.ExpectedIp ?? "",
+                    Tunnel = tunnel, StartTunnel = old.StartTunnel
+                });
+        }
+        Alternatives = null;
+        ExpectedIp = Tunnel = null;
+        ManageLmhosts = null;
+        StartTunnel = false;
     }
 }
 
-public sealed class Settings
+public sealed class Settings : INotifyPropertyChanged
 {
     public bool StartAtLogon { get; set; } = true;
+    public bool AllowNetBiosDiscovery
+    {
+        get;
+        set
+        {
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(AllowNetBiosDiscovery)));
+        }
+    } = true;
+    public event PropertyChangedEventHandler? PropertyChanged;
     public ObservableCollection<Host> Hosts { get; set; } = [];
 
     public void Validate()
@@ -142,12 +165,19 @@ public sealed class Settings
         HashSet<string> targets = new(StringComparer.OrdinalIgnoreCase);
         foreach (var host in Hosts)
         {
-            foreach (var endpoint in host.Endpoints)
-            {
-                endpoint.Validate();
-                if (!names.Add(endpoint.Name))
-                    throw new InvalidDataException($"{endpoint.Name} is listed twice.");
-            }
+            host.AllowNetBiosDiscovery = AllowNetBiosDiscovery;
+            host.Name = host.Name.Trim();
+            HostEndpoint.ValidateName(host.Name);
+            if (host.UseLmhosts && (host.Name.Length > 15 || host.Name.Contains('.')))
+                throw new InvalidDataException($"LMHOSTS requires a short name of up to 15 characters for {host.Name}.");
+            host.SqlInstance = host.SqlInstance.Trim();
+            host.SqlPort = host.SqlPort.Trim();
+            if (host.SqlInstance != "" && (!Regex.IsMatch(host.SqlInstance, @"^[a-zA-Z0-9_$#-]{1,16}$") || host.SqlPort != "") ||
+                host.SqlPort != "" && (!ushort.TryParse(host.SqlPort, out var port) || port == 0))
+                throw new InvalidDataException($"Enter either a SQL instance name or a TCP port from 1 to 65535 for {host.Name}.");
+            foreach (var method in host.Methods) method.Validate(host.Name);
+            foreach (var name in host.Names)
+                if (!names.Add(name)) throw new InvalidDataException($"{name} is used by multiple hosts.");
             foreach (var login in host.Logins)
             {
                 string address = login.Address(host.Name);
@@ -184,6 +214,7 @@ internal static class SettingsStore
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
     private static readonly string Folder = Path.Combine(VendorFolder, "WindowsCredSync");
     private static readonly string FileName = Path.Combine(Folder, "settings.json");
+    internal static DateTime Modified => File.GetLastWriteTimeUtc(FileName);
 
     private static bool IsTrusted(IdentityReference? identity) => identity is SecurityIdentifier sid &&
         (sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) || sid.IsWellKnown(WellKnownSidType.LocalSystemSid));

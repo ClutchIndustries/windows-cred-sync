@@ -2,16 +2,9 @@ using System.Windows;
 
 namespace WindowsCredSync;
 
-public partial class DiagnosticsWindow : Window
+public partial class CredentialsWindow
 {
     private CancellationTokenSource? _run;
-
-    public DiagnosticsWindow()
-    {
-        InitializeComponent();
-        Loaded += async (_, _) => await RunAsync();
-        Closed += (_, _) => _run?.Cancel();
-    }
 
     private async void RunOrCancel(object sender, RoutedEventArgs e)
     {
@@ -24,7 +17,8 @@ public partial class DiagnosticsWindow : Window
         using var run = new CancellationTokenSource();
         _run = run;
         RunButton.Content = "Cancel test";
-        Status.Text = "Checking your connections…";
+        UpdateActions();
+        TestStatus.Text = "Checking your connections…";
         Report.Clear();
         Results.Clear();
         void Log(string line) => Report.AppendText(line + Environment.NewLine);
@@ -39,20 +33,20 @@ public partial class DiagnosticsWindow : Window
             var settings = SettingsStore.Read();
             if (settings.Hosts.Count == 0)
             {
-                Status.Text = "No connections to test";
+                TestStatus.Text = "No connections to test";
                 Result("Ask your administrator to set up connections for this computer.");
                 return;
             }
-            Status.Text = await ConnectionDiagnostics.RunAsync(settings, UserCredentials.Read(), Log, Result, run.Token);
+            TestStatus.Text = await ConnectionDiagnostics.RunAsync(settings, UserCredentials.Read(), Result, Log, run.Token);
         }
         catch (OperationCanceledException) when (run.IsCancellationRequested)
         {
-            Status.Text = "Test canceled";
+            TestStatus.Text = "Test canceled";
             Result("Test canceled.");
         }
         catch (Exception ex)
         {
-            Status.Text = "Could not finish testing";
+            TestStatus.Text = "Could not finish testing";
             Result("Try again or copy the report for your support team.");
             Log(ex.Message);
         }
@@ -60,6 +54,7 @@ public partial class DiagnosticsWindow : Window
         {
             _run = null;
             RunButton.Content = "Test again";
+            UpdateActions();
         }
     }
 

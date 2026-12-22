@@ -1,4 +1,6 @@
 using System.IO.Pipes;
+using System.Collections.Concurrent;
+using System.Text.Json;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -25,16 +27,17 @@ internal static class Program
         Report(2); // SERVICE_START_PENDING
         try
         {
-            using var pipe = OpenPipe();
+            using var routes = new RouteWatch(() => Interlocked.Increment(ref _network));
+            var workers = Enumerable.Range(0, 12).Select(i => ServeAsync(OpenPipe(i == 0), Stop.Token)).ToArray();
             Report(4); // SERVICE_RUNNING
-            ServeAsync(pipe, Stop.Token).GetAwaiter().GetResult();
-            LmhostsFile.ApplyAsync([]).GetAwaiter().GetResult();
+            Task.WhenAll(workers).GetAwaiter().GetResult();
+            LmhostsFile.ApplyAsync(clear: true).GetAwaiter().GetResult();
             Report(1);
         }
         catch { Report(1, 1064); } // ERROR_EXCEPTION_IN_SERVICE
     }
 
-    private static NamedPipeServerStream OpenPipe()
+    private static NamedPipeServerStream OpenPipe(bool first)
     {
         var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         var network = new SecurityIdentifier(WellKnownSidType.NetworkSid, null);
@@ -44,12 +47,13 @@ internal static class Program
         acl.AddAccessRule(new PipeAccessRule(system, PipeAccessRights.FullControl, AccessControlType.Allow));
         var interactive = new SecurityIdentifier(WellKnownSidType.InteractiveSid, null);
         acl.AddAccessRule(new PipeAccessRule(interactive, PipeAccessRights.ReadWrite, AccessControlType.Allow));
-        return NamedPipeServerStreamAcl.Create(Lmhosts.PipeName, PipeDirection.InOut, 1,
-            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 512, 512, acl);
+        return NamedPipeServerStreamAcl.Create(Lmhosts.PipeName, PipeDirection.InOut, 12,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : 0), 512, 512, acl);
     }
 
     private static async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken stop)
     {
+        using (pipe)
         while (!stop.IsCancellationRequested)
         {
             bool connected = false;
@@ -60,15 +64,23 @@ internal static class Program
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
                 timeout.CancelAfter(TimeSpan.FromSeconds(3));
                 var command = await Lmhosts.ReceiveAsync(pipe, timeout.Token);
-                timeout.CancelAfter(Timeout.Infinite);
+                timeout.CancelAfter(TimeSpan.FromMinutes(2));
+                // A superseded tray check closes its pipe. Cancel pending probes before committing.
+                using var request = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                var ack = WaitForReplyAsync(pipe, request, timeout.Token);
                 string result;
-                try { result = await RefreshAsync(command, stop); }
-                catch (InvalidDataException ex) { result = ex.Message; }
-                catch (Exception) { result = "Could not update LMHOSTS or reload the NetBIOS cache."; }
-                timeout.CancelAfter(TimeSpan.FromSeconds(3));
-                await Lmhosts.SendAsync(pipe, result, timeout.Token);
-                // Let the client read the reply before disconnecting the pipe.
-                await pipe.ReadExactlyAsync(new byte[1], timeout.Token);
+                try
+                {
+                    try { result = await RefreshAsync(command, request.Token); }
+                    catch (Exception ex) when (ex is not OperationCanceledException) { result = "ERROR " + ex.Message; }
+                    timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                    await Lmhosts.SendAsync(pipe, result, request.Token);
+                }
+                finally
+                {
+                    timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                    await ack;
+                }
             }
             catch (OperationCanceledException) { }
             catch (IOException) { }
@@ -79,22 +91,89 @@ internal static class Program
         }
     }
 
+    private static async Task WaitForReplyAsync(Stream pipe, CancellationTokenSource request, CancellationToken token)
+    {
+        try { await pipe.ReadExactlyAsync(new byte[1], token); }
+        finally { request.Cancel(); }
+    }
+
+    private sealed class HostState
+    {
+        internal readonly SemaphoreSlim Gate = new(1);
+        internal CheckResult? Last;
+        internal string? Revision;
+    }
+
+    private static readonly ConcurrentDictionary<string, HostState> States = new(StringComparer.OrdinalIgnoreCase);
+    private static long _network;
+
     // Clients request a refresh. Only machine policy supplies names and addresses to the writer.
     private static async Task<string> RefreshAsync(string command, CancellationToken token)
     {
-        if (command == "STATUS") return "OK";
-        var endpoints = SettingsStore.Read().Hosts.SelectMany(h => h.Endpoints)
-            .Where(e => e.ManageLmhosts && e.Addresses.Count > 0).ToArray();
         if (command == "PRUNE")
         {
-            await LmhostsFile.ApplyAsync(endpoints);
+            await LmhostsFile.ApplyAsync(token: token);
             return "OK";
         }
-        var endpoint = endpoints.SingleOrDefault(e => command == $"CHECK {e.Name}")
+        if (command.Split(' ') is not [var action, var name, var revision] || action is not ("CHECK" or "TEST"))
+            throw new InvalidDataException("Invalid connection request.");
+        var modified = SettingsStore.Modified;
+        var host = SettingsStore.Read().Hosts.SingleOrDefault(h => h.Name == name && h.Revision == revision)
             ?? throw new InvalidDataException("Unknown connection. Refresh machine settings.");
-        string? pin = await Lmhosts.SelectPinAsync(endpoint, token);
-        await LmhostsFile.ApplyAsync(endpoints, endpoint.Name, pin);
-        return pin ?? "OK";
+        var state = States.GetOrAdd(name, _ => new());
+        await state.Gate.WaitAsync(token);
+        try
+        {
+            bool test = action == "TEST";
+            if (!test && revision != state.Revision)
+            {
+                await LmhostsFile.ApplyAsync(token: token);
+                state.Revision = revision;
+            }
+            long network = Interlocked.Read(ref _network);
+            void CheckCurrent()
+            {
+                token.ThrowIfCancellationRequested();
+                if (network != Interlocked.Read(ref _network) || SettingsStore.Modified != modified)
+                    throw new OperationCanceledException("Route or machine settings changed.");
+            }
+            async Task<Destination> Probe(ConnectionMethod method, CancellationToken cancellation)
+            {
+                CheckCurrent();
+                string? preferred = !host.PreferPriority && state.Last?.Selected?.Method == method
+                    ? state.Last.Selected.Destination.Ip : null;
+                var destination = await Probes.CheckAsync(host, method, !test, preferred, cancellation);
+                CheckCurrent();
+                if (!test)
+                {
+                    var choice = new Selection(method, destination);
+                    await LmhostsFile.ApplyAsync(host, choice, cancellation);
+                    await Routes.VerifyNameAsync(host, choice, cancellation, host.UseHosts || host.UseLmhosts);
+                    CheckCurrent();
+                }
+                return destination;
+            }
+
+            var previous = state.Last;
+            var check = await Selector.ChooseAsync(host, previous?.Selected, Probe, test, token);
+            CheckCurrent();
+            if (test)
+            {
+                if (previous != null) check = check with { Details = [$"Last live check · {previous.Summary}", ..check.Details] };
+                if (check.Selected != previous?.Selected)
+                    check = check with { Selected = null, Reason = "Selection differs from live state. Wait for refresh." };
+            }
+            else
+            {
+                if (check.Selected == null) await LmhostsFile.ApplyAsync(host, null, token);
+                CheckCurrent();
+                if (previous != null && previous.Selected == check.Selected)
+                    check = check with { Reason = previous.Reason };
+                state.Last = check;
+            }
+            return JsonSerializer.Serialize(check);
+        }
+        finally { state.Gate.Release(); }
     }
 
     private static void Control(int code)

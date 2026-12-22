@@ -134,12 +134,14 @@ internal static class WindowsNetwork
         entries.MoveNext();
     }
 
-    public static bool EnsureMapped(Host host, string name, Share share, UserCredential login)
+    public static async Task EnsureMappedAsync(Host host, Selection selected, Share share, UserCredential login,
+        CancellationToken token)
     {
         string drive = share.Drive + ":";
-        string remote = share.Remote(name);
-        bool Matches(string path) => host.Endpoints.Any(e =>
-            path.TrimEnd('\\').Equals(share.Remote(e.Name), StringComparison.OrdinalIgnoreCase));
+        string root = drive + @"\";
+        string remote = share.Remote(host.Name);
+        bool Matches(string path) => host.Names.Any(name =>
+            path.TrimEnd('\\').Equals(share.Remote(name), StringComparison.OrdinalIgnoreCase));
         var current = new StringBuilder(32768);
         int length = current.Capacity;
         int result = WNetGetConnectionW(drive, current, ref length);
@@ -156,22 +158,29 @@ internal static class WindowsNetwork
             var existing = result == 0 ? current.ToString() : remembered;
             if (existing == null || !Matches(existing))
                 throw new IOException($"{drive} already belongs to another connection.");
-            if (result == 0 && existing.TrimEnd('\\').Equals(remote, StringComparison.OrdinalIgnoreCase))
+            if (result == 0)
             {
                 try
                 {
-                    CheckFolder(drive + @"\");
-                    return false;
+                    // Keep a healthy legacy alias only when it still reaches the verified destination.
+                    var name = host.Names.First(n => existing.TrimEnd('\\').Equals(share.Remote(n), StringComparison.OrdinalIgnoreCase));
+                    await Routes.VerifyNameAsync(host, selected, token, alias: name);
+                    token.ThrowIfCancellationRequested();
+                    CheckFolder(root);
+                    return;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException or Win32Exception or TimeoutException &&
+                    !Sync.AuthenticationFailed(ex))
                 {
                     // Reconnect this managed drive using the saved sign-in.
                 }
             }
         }
 
+        await Routes.VerifyNameAsync(host, selected, token);
         WithPassword(login, (password, _) =>
         {
+            token.ThrowIfCancellationRequested();
             if (result == 0)
             {
                 // Preserve any existing profile and refuse to interrupt open files.
@@ -180,12 +189,19 @@ internal static class WindowsNetwork
                     throw new Win32Exception(cancel);
             }
             var resource = new NetworkResource { Type = 1, LocalName = drive, RemoteName = remote };
+            token.ThrowIfCancellationRequested();
             const int temporary = 4, updateProfile = 1;
             int status = WNetAddConnection2W(ref resource, password, login.Username,
                 remembered == null ? temporary : updateProfile);
             if (status != 0) throw new Win32Exception(status);
         });
-        return true;
+
+        // Explorer may already show a disconnected drive. Refresh its cached status too.
+        const int SHCNE_DRIVEADD = 0x100, SHCNE_UPDATEITEM = 0x2000;
+        const uint SHCNF_PATHW = 0x5, SHCNF_FLUSHNOWAIT = 0x3000;
+        SHChangeNotify(SHCNE_DRIVEADD, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, root, 0);
+        if (result != notConnected || remembered != null)
+            SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, root, 0);
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -226,4 +242,7 @@ internal static class WindowsNetwork
 
     [DllImport("mpr.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
     private static extern int WNetAddConnection2W(ref NetworkResource resource, nint password, string? username, int flags);
+
+    [DllImport("shell32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern void SHChangeNotify(int eventId, uint flags, string item1, nint item2);
 }

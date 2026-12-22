@@ -17,7 +17,6 @@ internal sealed class UserCredentials
     private static readonly string Folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ClutchFrontier", "WindowsCredSync");
     private static readonly string FileName = Path.Combine(Folder, "credentials.dat");
-    private static readonly string LegacyFile = Path.Combine(Folder, "config.dat");
 
     // A missing key still needs a decision. A saved null is an explicit skip.
     private readonly Dictionary<string, UserCredential?> _values;
@@ -28,36 +27,21 @@ internal sealed class UserCredentials
     public bool Decided(string key) => _values.ContainsKey(key);
     public UserCredential? Get(string key) => _values.GetValueOrDefault(key);
 
-    private sealed record LegacyLogin(Service Service, string Target, string Username, byte[] ProtectedPassword);
-    private sealed record LegacyHost(string Name, LegacyLogin[] Logins);
-    private sealed record LegacySettings(LegacyHost[] Hosts);
-
-    private static T Decrypt<T>(string path)
-    {
-        var json = ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser);
-        try { return JsonSerializer.Deserialize<T>(json) ?? throw new InvalidDataException("Empty configuration."); }
-        finally { CryptographicOperations.ZeroMemory(json); }
-    }
-
     public static UserCredentials Read()
     {
-        if (File.Exists(FileName))
+        if (!File.Exists(FileName)) return new([]);
+
+        var json = ProtectedData.Unprotect(File.ReadAllBytes(FileName), null, DataProtectionScope.CurrentUser);
+        try
         {
-            var values = Decrypt<Dictionary<string, UserCredential?>>(FileName);
+            var values = JsonSerializer.Deserialize<Dictionary<string, UserCredential?>>(json)
+                ?? throw new InvalidDataException("Empty configuration.");
             foreach (var key in values.Keys.ToArray())
                 if (key.Split('/', 3) is not [_, var service, _] || !Enum.IsDefined(typeof(Service), service))
                     values.Remove(key);
             return new(values);
         }
-        var result = new UserCredentials([]);
-        if (File.Exists(LegacyFile))
-        {
-            foreach (var host in Decrypt<LegacySettings>(LegacyFile).Hosts)
-                foreach (var login in host.Logins.Where(l => Enum.IsDefined(l.Service)))
-                    result._values.Add(new Login(login.Service, login.Target).Key(host.Name),
-                        new(login.Username, login.ProtectedPassword));
-        }
-        return result;
+        finally { CryptographicOperations.ZeroMemory(json); }
     }
 
     public UserCredential? RefreshWindows(Host host, Login login)

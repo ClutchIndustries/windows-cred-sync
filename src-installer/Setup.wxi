@@ -8,7 +8,6 @@
     <Property Id="DefaultUIFont" Value="Body"/>
     <DialogRef Id="ErrorDlg"/>
     <DialogRef Id="FilesInUse"/>
-    <DialogRef Id="MsiRMFilesInUse"/>
     <DialogRef Id="FatalError"/>
     <DialogRef Id="UserExit"/>
 
@@ -40,7 +39,7 @@
       <Control Id="Intro" Type="Text" X="20" Y="67" Width="320" Height="32"
                Text="Windows Cred Sync uses your saved passwords to connect your shared drives when you sign in to Windows."/>
       <Control Id="Scope" Type="Text" X="20" Y="103" Width="320" Height="38"
-               Text="Setup replaces older copies and installs the app for everyone who uses this computer. Each person keeps their own saved passwords."/>
+               Text="Setup installs the app for everyone. Before updating, close Admin settings, then right-click the icon near the clock and choose Quit."/>
       <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
       <Control Id="About" Type="PushButton" X="18" Y="157" Width="68" Height="21" Text="&amp;About">
         <Publish Event="SpawnDialog" Value="AboutDlg"/>
@@ -110,8 +109,9 @@
 
     <Dialog Id="ExitDialog" Width="360" Height="190" Title="[ProductName] Setup">
       <Control Id="Finish" Type="PushButton" X="274" Y="157" Width="68" Height="21" Default="yes" Cancel="yes" Text="&amp;Finish">
-        <Publish Event="DoAction" Value="LaunchSettings" Condition="OpenOnFinish" Order="1"/>
-        <Publish Event="EndDialog" Value="Return" Order="2"/>
+        <Publish Property="SettingsExe" Value="[InstallFolder]WindowsCredSync.exe" Condition="OpenOnFinish AND NOT REMOVE" Order="1"/>
+        <Publish Event="DoAction" Value="LaunchSettings" Condition="OpenOnFinish AND NOT REMOVE" Order="2"/>
+        <Publish Event="EndDialog" Value="Return" Order="3"/>
       </Control>
       <Control Id="Logo" Type="Icon" X="18" Y="16" Width="36" Height="36" IconSize="48" FixedSize="yes" Text="SetupIcon"/>
       <Control Id="Title" Type="Text" X="66" Y="22" Width="275" Height="24" Text="{\Heading}Setup complete"/>

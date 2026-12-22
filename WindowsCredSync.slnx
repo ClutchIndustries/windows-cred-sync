@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="src-app/WindowsCredSync.csproj" />
   <Project Path="src-service/WindowsCredSync.Service.csproj" />
+  <Project Path="tests/SelectionTests.csproj" />
 </Solution>

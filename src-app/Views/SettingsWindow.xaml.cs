@@ -45,29 +45,21 @@ public partial class SettingsWindow : Window
         _settings.Hosts.Add(host);
         Hosts.SelectedItem = host;
         Hosts.ScrollIntoView(host);
-        PrimaryConnection.MoveFocus(new(System.Windows.Input.FocusNavigationDirection.First));
+        PrimaryConnection.Focus();
     }
 
-    private void AddAlternative(object sender, RoutedEventArgs e) => Current.Alternatives.Add(new());
+    private void AddMethod(object sender, RoutedEventArgs e) => Current.Methods.Add(new());
 
-    private void RemoveAlternative(object sender, RoutedEventArgs e) =>
-        Current.Alternatives.Remove((HostEndpoint)((Button)sender).DataContext);
+    private int MethodIndex(object sender) =>
+        Current.Methods.ToList().FindIndex(m => ReferenceEquals(m, ((Button)sender).DataContext));
 
-    private void AddAddress(object sender, RoutedEventArgs e) =>
-        ((HostEndpoint)((Button)sender).DataContext).Addresses.Add(new());
+    private void RemoveMethod(object sender, RoutedEventArgs e) => Current.Methods.RemoveAt(MethodIndex(sender));
 
-    private void RemoveAddress(object sender, RoutedEventArgs e)
-    {
-        var address = (PinnedAddress)((Button)sender).DataContext;
-        Current.Endpoints.Single(c => c.Addresses.Contains(address)).Addresses.Remove(address);
-    }
-
-    private void MoveAddress(object sender, RoutedEventArgs e)
+    private void MoveMethod(object sender, RoutedEventArgs e)
     {
         var button = (Button)sender;
-        var address = (PinnedAddress)button.DataContext;
-        var list = Current.Endpoints.Single(c => c.Addresses.Contains(address)).Addresses;
-        int from = list.IndexOf(address);
+        var list = Current.Methods;
+        int from = MethodIndex(sender);
         int to = from + int.Parse((string)button.Tag);
         if (to >= 0 && to < list.Count) list.Move(from, to);
     }

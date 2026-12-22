@@ -7,6 +7,8 @@
     <MediaTemplate EmbedCab="yes"/>
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of Windows Cred Sync is already installed."/>
+    <!-- Keep lock detection, but let the user quit the tray app and retry. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown"/>
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/ClutchIndustries/windows-cred-sync"/>
     <Property Id="ARPURLUPDATEINFO" Value="https://github.com/ClutchIndustries/windows-cred-sync/releases/latest"/>
     <Property Id="ARPCONTACT" Value="support@clutchfrontier.com"/>
@@ -44,11 +46,8 @@
       <ComponentRef Id="Resolver"/>
     </Feature>
 
-    <CustomAction Id="LaunchSettings" FileKey="AppExe" ExeCommand="--setup" Return="asyncNoWait"/>
-    <CustomAction Id="MigrateUser" FileKey="AppExe" ExeCommand="--migrate" Return="asyncNoWait"/>
-    <InstallExecuteSequence>
-      <Custom Action="MigrateUser" After="InstallFinalize">NOT (REMOVE~="ALL") AND (&amp;Main=3 OR REINSTALL)</Custom>
-    </InstallExecuteSequence>
+    <!-- The Finish dialog can run without an install action scheduled for AppExe. -->
+    <CustomAction Id="LaunchSettings" Property="SettingsExe" ExeCommand="--setup" Return="asyncNoWait"/>
   </Product>
   <Fragment>
     <?include Setup.wxi ?>

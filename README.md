@@ -1,45 +1,58 @@
 # Windows Cred Sync
 
-Windows Cred Sync refreshes network credentials and maps drives at sign-in on Windows 11. Administrators configure the computer. Each user supplies their own credentials.
+Windows Cred Sync keeps a stable computer name for applications and mapped drives as a Windows 11 laptop moves between networks. Administrators configure each host. Each user supplies their own credentials.
 
 ## Install and configure
 
-1. Quit the tray app before updating. Run the x64 MSI from [GitHub Releases](https://github.com/clutchindustries/windows-cred-sync/releases), choose **Install** and approve installation of the app and Windows service. Select **Finish** to open settings.
-2. Choose **Admin settings**. Add a host and enter its computer name. Use **Alternative name** for another route to the same server, such as a VPN name. Sync tries the names in order and uses the first verified name for drives.
-3. Leave the address list empty to use Windows name resolution. To pin a short name, enable **Manage LMHOSTS for pinned addresses** and use **Up** and **Down** to set priority. The service pins the first address that answers ping. If none answers, it removes its override and uses Windows name resolution.
-4. To restrict a name to a list of allowed IPv4 addresses, clear the LMHOSTS option and enter the addresses. Every Windows result must be on the list.
-5. If a name requires WireGuard, enter its tunnel. Automatic activation requires an [installed tunnel service](https://github.com/WireGuard/wireguard-windows/blob/master/docs/enterprise.md) and permission to start it. The app checks the adapter state.
-6. Add credential requirements and drives. Enter paths relative to the server, such as `Data\Reports`. Adding a drive requires SMB credentials. Choose **Save for all users**, then **Apply** in the user window.
+1. Before updating, close **Admin settings**, then right-click the icon near the clock and choose **Quit**. Run the x64 MSI from [GitHub Releases](https://github.com/clutchindustries/windows-cred-sync/releases), choose **Install** and approve installation of the app and Windows service. Select **Finish** to open settings.
+2. In **Admin settings**, enter the computer name applications use. Keep it stable to retain saved sign-ins and skips. Enable **Manage HOSTS** to point that name at the selected IPv4 address. Enable **Manage LMHOSTS** for NetBIOS short names if needed.
+3. Add methods and use **Up** and **Down** to set priority. Leave **Switch immediately** unchecked to hold a working connection until it fails. Check it to switch on the first successful check of a higher priority method. Both policies try enabled methods in order when disconnected.
+4. Choose required services. Drives require SMB. For `SERVER\SQLEXPRESS`, enter `SQLEXPRESS` to check [SQL Browser](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/sql-server-browser-service-database-engine-and-ssas) and the TCP port it returns. Use a fixed port only when the application specifies one. Existing database sessions may need to reconnect.
+5. Add credential requirements and drives. Enter paths relative to the server, such as `Data\Reports`. Adding a drive requires SMB credentials. Choose **Save for all users**, then **Apply** in the user window.
+
+### Choosing methods
+
+| Method | What the administrator trusts |
+| --- | --- |
+| Cloudflare WARP | Windows routes the destination through the connected [CloudflareWARP adapter](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/device-ips/). Configure private routing in Cloudflare. |
+| WireGuard | Windows routes the destination through the named WireGuard adapter. Optionally allow the machine service to start the [installed tunnel service](https://github.com/WireGuard/wireguard-windows/blob/master/docs/enterprise.md). |
+| Direct IP | A device answers ICMP ping at the configured address. |
+| Local NetBIOS | A local broadcast resolves the short name independently of managed entries. |
+| Windows lookup | Windows resolves the name. When managing entries, Sync queries DNS without using its own overrides. |
+
+Enter a tunnel's destination IP or leave it blank for name lookup. An alternative name can supply the lookup and credential target while drives use the primary name. Optional address restrictions apply to every answer. Windows must route traffic unambiguously. Changing a name entry cannot select a different interface for the same IP.
+
+Direct IP and local lookups can select an unrelated device on another network with the same address or name. Enable only the methods you trust. Required service checks apply to every method and establish reachability only.
+
+To block local discovery across all hosts, clear **Allow local NetBIOS discovery for all hosts** in **Admin settings** and save. Sync and diagnostics skip Local NetBIOS and use DNS or HOSTS for name checks. Saved method priorities and LMHOSTS management remain intact. This setting only controls Sync's lookups. Windows SMB and other applications can resolve names independently.
+
+For a WARP-only test, leave only **Cloudflare WARP** enabled on the host. With WARP disconnected, the host should show **Unavailable**.
 
 ## Sign in and sync
 
-Run the tray app as the signed-in user. Each new sign-in prompts for **Save** or **Skip**. Both choices are remembered. Click the icon near the clock and choose **Change** to revise a choice, then **Apply**. Skipping shared folders or failing to save that sign-in skips the associated drives.
+Run the tray app as the signed-in user. Each new sign-in prompts for **Save** or **Skip**. Both choices are remembered. Click the icon near the clock and open **Credentials** to change a sign-in. Choose **Apply** to reconnect drives and return to **Status**. Skipping shared folders or failing to save that sign-in skips the associated drives.
 
 **Save** immediately updates [Windows Credential Manager](https://learn.microsoft.com/windows/win32/api/wincred/nf-wincred-credwritew) for your account, even offline. SMB and RDP entries cover each configured server name. Windows and Generic entries use the exact configured target. **Skip** leaves existing Windows entries untouched. Sign-in and **Apply** refresh saved entries before connection checks.
 
 To open `\\server\share` directly in Explorer, save an SMB credential for that server name. A bare SMB user name uses the primary server's local account. Enter `DOMAIN\user` or a user principal name for a domain account.
 
-After changing networks, right-click the icon and choose **Refresh connections**. Sync leaves working drives at the correct location, unrelated drives and open files alone. New drives last for the session. When a drive is added or reconnected, a notice appears before File Explorer restarts. Open folder windows may close.
+Keep the tray app running for automatic checks on network changes and resume. Open **Status** to see the active method, destination, service checks and configured drives for each host. **Refresh connections** requests an immediate check. If no method qualifies, Sync reports **Unavailable**, removes its overrides and pauses drive operations until recovery. Other applications can still resolve names independently. Sync leaves working drives at the correct location, unrelated drives and open files alone. New drives last for the session.
 
 ## Test connections
 
-Click the icon near the clock and choose **Test connections**. The test checks every name and tries each saved shared folder sign-in once using the first eligible name. It leaves drives and settings unchanged. **Technical details** and **Copy report** include network names, addresses and error messages. Review the report before sharing.
-
-SMB checks use a separate Windows network session and try to open each configured folder.
-
-Without an active pin or an explicit address list, any successful Windows name lookup is sufficient. An active pin requires Windows to return only the pinned address.
+Open **Testing** and choose **Test connections** to check enabled methods without starting tunnels or changing name entries, drives or settings. When the result matches the live selection, Sync tries the saved SMB sign-in once in a separate session and checks each folder. After a rejected login, change the sign-in or test again to resume automatic attempts. Review network names, addresses and errors before sharing a report.
 
 ## Storage and maintenance
 
-The tray app and service read machine settings from `%ProgramData%\ClutchFrontier\WindowsCredSync\settings.json`. Use **Admin settings** to configure an empty machine. The service accepts refresh requests for administrator-configured names. It preserves unrelated LMHOSTS entries and reports conflicting manual entries.
+The tray app and service read machine settings from `%ProgramData%\ClutchFrontier\WindowsCredSync\settings.json`. The service coordinates selection across sessions, preserves manual HOSTS and LMHOSTS entries and reports conflicts.
 
 Credentials and skips are stored in `%APPDATA%\ClutchFrontier\WindowsCredSync\credentials.dat` with [current-user DPAPI](https://learn.microsoft.com/dotnet/api/system.security.cryptography.protecteddata). Keep access to the original Windows profile.
 
-Setup attempts to remove the previous per-user MSI for the current account. Other accounts clean up their own installations at sign-in. Each user’s matching credentials are read from their own previous `config.dat` until they save a new credentials file.
-
-Rerun the same MSI to **Repair** or **Uninstall**. Uninstall removes the app, service, startup registration and managed LMHOSTS entries. Machine configuration, user files, Windows credentials and mapped drives remain.
+Rerun the same MSI to **Repair** or **Uninstall**. Uninstall removes the app, service, startup registration and managed name entries. Machine configuration, user files, Windows credentials and mapped drives remain.
 
 ## Build and release
+
+Run `dotnet run --project tests/SelectionTests.csproj` for deterministic checks without a Windows network.
 
 On Ubuntu with the .NET 10 SDK and `wixl` with its UI extension, run `bash build.sh v1.2.3` for an unsigned local build of both executables and the machine-wide MSI.
 

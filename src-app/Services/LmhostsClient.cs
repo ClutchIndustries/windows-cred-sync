@@ -1,16 +1,20 @@
 using System.IO;
 using System.IO.Pipes;
 using System.Security.Principal;
+using System.Text.Json;
 
 namespace WindowsCredSync;
 
 internal static class LmhostsClient
 {
-    private static readonly SemaphoreSlim Gate = new(1);
-
-    public static async Task<string?> SendAsync(string command, CancellationToken token, int addressCount = 0)
+    internal static async Task<CheckResult> CheckAsync(Host host, bool test, CancellationToken token)
     {
-        await Gate.WaitAsync(token);
+        string response = await SendAsync($"{(test ? "TEST" : "CHECK")} {host.Name} {host.Revision}", token);
+        return JsonSerializer.Deserialize<CheckResult>(response) ?? throw new IOException("Invalid connection report.");
+    }
+
+    public static async Task<string> SendAsync(string command, CancellationToken token)
+    {
         try
         {
             using var pipe = new NamedPipeClientStream(".", Lmhosts.PipeName, PipeAccessRights.ReadWrite,
@@ -20,18 +24,16 @@ internal static class LmhostsClient
                 !owner.IsWellKnown(WellKnownSidType.LocalSystemSid))
                 throw new UnauthorizedAccessException("Unexpected LMHOSTS service identity.");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(20 + 2 * addressCount));
+            timeout.CancelAfter(TimeSpan.FromMinutes(2));
             await Lmhosts.SendAsync(pipe, command, timeout.Token);
-            string response = await Lmhosts.ReceiveAsync(pipe, timeout.Token);
+            string response = await Lmhosts.ReceiveAsync(pipe, timeout.Token, 1024 * 1024);
             await pipe.WriteAsync(new byte[] { 1 }, timeout.Token);
-            if (response == "OK") return null;
-            if (!Lmhosts.IsAddress(response)) throw new IOException(response);
+            if (response.StartsWith("ERROR ")) throw new IOException(response[6..]);
             return response;
         }
         catch (Exception ex) when (ex is TimeoutException || ex is OperationCanceledException && !token.IsCancellationRequested)
         {
             throw new IOException("The Windows Cred Sync LMHOSTS service did not respond. Check the service or repair the installation.", ex);
         }
-        finally { Gate.Release(); }
     }
 }
