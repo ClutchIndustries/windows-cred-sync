@@ -1,6 +1,6 @@
-# Windows Cred Sync
+# Clutch Cred Sync
 
-Windows Cred Sync keeps a stable computer name for applications and mapped drives as a Windows 11 laptop moves between networks. Administrators configure each host. Each user supplies their own credentials.
+Clutch Cred Sync keeps a stable computer name for applications and mapped drives as a Windows 11 laptop moves between networks. Administrators configure each host. Each user supplies their own credentials.
 
 ## Install and configure
 
@@ -56,6 +56,8 @@ Run `dotnet run --project tests/SelectionTests.csproj` for deterministic checks 
 
 On Ubuntu with the .NET 10 SDK and `wixl` with its UI extension, run `bash build.sh v1.2.3` for an unsigned local build of both executables and the machine-wide MSI.
 
-Push a tag in the form `vN.N.N` to [publish the MSI to GitHub Releases](.github/workflows/release.yml). Use decimal numbers without leading zeros. The [build script](build.sh) checks the version limits for .NET and Windows Installer.
+Push a tag such as `v1.2.3` for a signed [release](.github/workflows/release.yml) or `v1.2.3-rc.1` for an unsigned prerelease. The [build script](build.sh) validates tag and Windows Installer version limits. Verify a manual download with `sha256sum -c <installer>.msi.sha256` from the directory containing both files.
 
-Releases require [timestamped signatures](.github/workflows/sign.yml) on both executables and the MSI. Keep the [signing environment](https://github.com/ClutchIndustries/windows-cred-sync/settings/environments) restricted to release tags. The shared Entra app needs a [federated credential](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims) for this repository and environment, with [signing permission](https://learn.microsoft.com/en-us/azure/artifact-signing/tutorial-assign-roles) scoped to the certificate profile.
+**About → Update** verifies the MSI before starting Windows Installer. Stable builds offer stable updates only. Prerelease builds also offer newer prereleases. Use a new tag for each build because Windows Installer treats prereleases and their final release as the same numeric version.
+
+Stable releases require [timestamped signatures](.github/workflows/sign.yml) on both executables and the MSI. Keep the [signing environment](https://github.com/ClutchIndustries/windows-cred-sync/settings/environments) restricted to release tags. The shared Entra app needs a [federated credential](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims) for this repository and environment, with [signing permission](https://learn.microsoft.com/en-us/azure/artifact-signing/tutorial-assign-roles) scoped to the certificate profile.

@@ -26,7 +26,7 @@ public partial class LoginWindow : Window
         _configuredHost = host;
         _credentials = credentials;
         _saved = credentials.Get(login.Key(host.Name));
-        Title = "Windows Cred Sync";
+        Title = "Clutch Cred Sync";
         Heading.Text = $"Sign in to {host.Name}";
         RequirementEditor.Visibility = Visibility.Collapsed;
         ManagedTarget.Text = login.Label;

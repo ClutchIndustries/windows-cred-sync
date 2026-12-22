@@ -1,10 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Net;
-using System.Net.Http;
-using System.Net.Http.Json;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Navigation;
 
@@ -12,44 +7,50 @@ namespace WindowsCredSync;
 
 internal partial class AboutWindow : Window
 {
-    private const string Repository = "ClutchIndustries/windows-cred-sync";
-    private static readonly HttpClient Client = new()
-    {
-        Timeout = TimeSpan.FromSeconds(8),
-        DefaultRequestHeaders = { { "User-Agent", "WindowsCredSync" }, { "Accept", "application/vnd.github+json" } }
-    };
-    private sealed record Release([property: JsonPropertyName("tag_name")] string? Tag);
+    private readonly CancellationTokenSource _stop = new();
+    private Updates.Installer? _update;
 
     internal AboutWindow()
     {
         InitializeComponent();
-        Installed.Text = "v" + typeof(App).Assembly.GetName().Version!.ToString(3);
-        RepositoryName.Text = $"github.com/{Repository}";
-        GitHub.NavigateUri = new($"https://github.com/{Repository}");
-        Releases.NavigateUri = new($"https://github.com/{Repository}/releases/latest");
+        Installed.Text = Updates.Installed.ToString();
+        RepositoryName.Text = $"github.com/{Updates.Repository}";
+        GitHub.NavigateUri = new($"https://github.com/{Updates.Repository}");
+        Closed += (_, _) => _stop.Cancel();
     }
 
     private async void CheckRelease(object sender, RoutedEventArgs e)
     {
-        using var stop = new CancellationTokenSource();
-        Closed += Cancel;
+        await Updates.CheckAsync(refresh: true);
+        if (_stop.IsCancellationRequested) return;
+        Latest.Text = Updates.Latest?.Version.ToString() ?? "Unavailable";
+        Releases.NavigateUri = Updates.Latest?.Page;
+        _update = Updates.Available;
+        if (_update == null) return;
+
+        UpdateButton.Visibility = UpdateStatus.Visibility = Visibility.Visible;
+        UpdateStatus.Text = (_update.Version.Suffix == null ? "" : "This prerelease is unsigned. ") +
+            "The app will close when Windows Installer starts.";
+    }
+
+    private async void Install(object sender, RoutedEventArgs e)
+    {
+        if (_update == null || !UpdateButton.IsEnabled) return;
+        UpdateButton.IsEnabled = false;
+        CloseButton.Content = "Cancel";
+        UpdateStatus.Text = "Downloading and verifying the installer…";
         try
         {
-            var release = await Client.GetFromJsonAsync<Release>(
-                $"https://api.github.com/repos/{Repository}/releases/latest", stop.Token);
-            Latest.Text = string.IsNullOrWhiteSpace(release?.Tag) ? "Unavailable" : release.Tag;
+            await Updates.InstallAsync(_update, _stop.Token);
+            Application.Current.Shutdown();
         }
-        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        catch (Exception ex)
         {
-            Latest.Text = "No release yet";
+            if (_stop.IsCancellationRequested) return;
+            UpdateStatus.Text = $"Update failed. {ex.Message}";
+            CloseButton.Content = "Close";
+            UpdateButton.IsEnabled = true;
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
-        {
-            Latest.Text = "Unavailable";
-        }
-        finally { Closed -= Cancel; }
-
-        void Cancel(object? sender, EventArgs e) => stop.Cancel();
     }
 
     private void OpenLink(object sender, RequestNavigateEventArgs e)

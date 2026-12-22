@@ -76,10 +76,11 @@ public partial class App : Application
         var menu = new Forms.ContextMenuStrip();
         _reapply = menu.Items.Add("Refresh connections", null, (_, _) => Refresh());
         menu.Items.Add("Open settings", null, (_, _) => OpenSettings());
-        menu.Items.Add("About", null, (_, _) => new AboutWindow { WindowStartupLocation = WindowStartupLocation.CenterScreen }.ShowDialog());
+        menu.Items.Add("About", null, (_, _) => ShowAbout());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => Shutdown());
         _tray = new Forms.NotifyIcon { ContextMenuStrip = menu };
+        _tray.BalloonTipClicked += (_, _) => OpenSettings();
         _tray.MouseClick += (_, e) =>
         {
             if (e.Button == Forms.MouseButtons.Left) OpenSettings();
@@ -97,6 +98,8 @@ public partial class App : Application
             if (SettingsStore.Modified != _modified) Changed();
         };
         _settingsTimer.Start();
+        Updates.Changed += () => _window?.ShowUpdate();
+        _ = WatchUpdatesAsync(e.Args is ["--logon"]);
         if (e.Args is ["--setup"])
         {
             Update(State.Idle, "Review your sign-ins and connections");
@@ -104,6 +107,36 @@ public partial class App : Application
             Refresh();
         }
         else Apply(initial: e.Args is not ["--logon"]);
+    }
+
+    private async Task WatchUpdatesAsync(bool logon)
+    {
+        try
+        {
+            if (logon) await Task.Delay(TimeSpan.FromSeconds(30), _stop.Token);
+            using var timer = new PeriodicTimer(TimeSpan.FromHours(6));
+            do
+            {
+                await Updates.CheckAsync();
+                if (logon && Updates.Available is { } update)
+                    _tray?.ShowBalloonTip(5000, "There's a new update",
+                        $"Clutch Cred Sync {update.Version} is available. Open settings to review it.", Forms.ToolTipIcon.Info);
+                logon = false;
+            } while (await timer.WaitForNextTickAsync(_stop.Token));
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    internal void ShowAbout()
+    {
+        if (Windows.OfType<AboutWindow>().FirstOrDefault() is { } open)
+        {
+            open.Activate();
+            return;
+        }
+        var about = new AboutWindow { Owner = _window };
+        if (_window == null) about.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        about.ShowDialog();
     }
 
     private void OpenSettings()
@@ -114,13 +147,15 @@ public partial class App : Application
             catch (Exception ex)
             {
                 MessageBox.Show($"Cannot read settings.\n\n{ex.Message}\n\nSaved settings were left unchanged.",
-                    "Windows Cred Sync", MessageBoxButton.OK, MessageBoxImage.Error);
+                    "Clutch Cred Sync", MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
 
             _window.Closed += (_, _) => _window = null;
             _window.Applied += () => Apply();
             _window.RefreshRequested += Refresh;
+            _window.ShowUpdate();
+            _ = Updates.CheckAsync();
             UpdateWindow();
             _window.Show();
         }
@@ -238,11 +273,11 @@ public partial class App : Application
         }
         (_state, _summary, _details) = (state, summary, details);
         _reapply.Enabled = state != State.Working;
-        string label = "Windows Cred Sync\n" + summary;
+        string label = "Clutch Cred Sync\n" + summary;
         _tray.Text = label.Length > 125 ? label[..124] + "…" : label;
         UpdateWindow();
         if (!quiet && state == State.Error)
-            _tray.ShowBalloonTip(5000, "Windows Cred Sync", summary, Forms.ToolTipIcon.Warning);
+            _tray.ShowBalloonTip(5000, "Clutch Cred Sync", summary, Forms.ToolTipIcon.Warning);
     }
 
     private void UpdateWindow() => _window?.ShowStatus(_summary, _details, _results, _state == State.Working, _state == State.Error);

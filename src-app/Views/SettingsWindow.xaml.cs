@@ -15,7 +15,7 @@ public partial class SettingsWindow : Window
     public SettingsWindow(Settings settings)
     {
         InitializeComponent();
-        BuildVersion.Text = $"v{typeof(SettingsWindow).Assembly.GetName().Version!.ToString(3)}";
+        BuildVersion.Text = Updates.Installed.ToString();
         _settings = settings;
         DataContext = settings;
         if (settings.Hosts.Count == 0) settings.Hosts.Add(new());

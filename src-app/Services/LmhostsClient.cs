@@ -33,7 +33,7 @@ internal static class LmhostsClient
         }
         catch (Exception ex) when (ex is TimeoutException || ex is OperationCanceledException && !token.IsCancellationRequested)
         {
-            throw new IOException("The Windows Cred Sync LMHOSTS service did not respond. Check the service or repair the installation.", ex);
+            throw new IOException("The Clutch Cred Sync LMHOSTS service did not respond. Check the service or repair the installation.", ex);
         }
     }
 }

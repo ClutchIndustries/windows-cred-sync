@@ -7,7 +7,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Company>Clutch Industries</Company>
-    <Product>Windows Cred Sync LMHOSTS Service</Product>
+    <Product>Clutch Cred Sync LMHOSTS Service</Product>
+    <AssemblyTitle>$(Product)</AssemblyTitle>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../src-app/Shared/*.cs"/>

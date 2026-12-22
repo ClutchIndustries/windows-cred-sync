@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Windows Cred Sync" Manufacturer="Clutch Industries"
+  <Product Id="*" Name="Clutch Cred Sync" Manufacturer="Clutch Industries"
            Language="1033" Version="$(var.Version)" UpgradeCode="2695C408-AEF7-44E8-A811-88EC73E14855">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>
-    <Condition Message="Install Windows Cred Sync for everyone who uses this computer.">ALLUSERS=1</Condition>
+    <Condition Message="Install Clutch Cred Sync for everyone who uses this computer.">ALLUSERS=1</Condition>
     <MediaTemplate EmbedCab="yes"/>
     <MajorUpgrade AllowSameVersionUpgrades="yes"
-                  DowngradeErrorMessage="A newer version of Windows Cred Sync is already installed."/>
+                  DowngradeErrorMessage="A newer version of Clutch Cred Sync is already installed."/>
     <!-- Keep lock detection, but let the user quit the tray app and retry. -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown"/>
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/ClutchIndustries/windows-cred-sync"/>
@@ -24,7 +24,7 @@
         <Directory Id="InstallFolder" Name="Windows Cred Sync">
           <Component Id="Application" Guid="8B58C0A3-86A2-4080-8476-6C88D461B830" Win64="yes">
             <File Id="AppExe" Source="publish/WindowsCredSync.exe" KeyPath="yes"/>
-            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Windows Cred Sync"
+            <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Clutch Cred Sync"
                       Target="[#AppExe]" WorkingDirectory="InstallFolder"/>
             <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
                            Name="WindowsCredSync" Type="string" Value="&quot;[#AppExe]&quot; --logon"/>
@@ -32,7 +32,7 @@
           </Component>
           <Component Id="Resolver" Guid="C1B7FE74-0485-41C6-BED0-67F7DD63EB8B" Win64="yes">
             <File Id="ServiceExe" Source="publish/WindowsCredSync.Service.exe" KeyPath="yes"/>
-            <ServiceInstall Id="InstallResolver" Name="WindowsCredSyncLmhosts" DisplayName="Windows Cred Sync LMHOSTS"
+            <ServiceInstall Id="InstallResolver" Name="WindowsCredSyncLmhosts" DisplayName="Clutch Cred Sync LMHOSTS"
                             Description="Applies administrator-configured NetBIOS address priorities."
                             Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes"/>
             <ServiceControl Id="ControlResolver" Name="WindowsCredSyncLmhosts" Start="install"
@@ -41,7 +41,7 @@
         </Directory>
       </Directory>
     </Directory>
-    <Feature Id="Main" Title="Windows Cred Sync" Level="1">
+    <Feature Id="Main" Title="Clutch Cred Sync" Level="1">
       <ComponentRef Id="Application"/>
       <ComponentRef Id="Resolver"/>
     </Feature>

@@ -26,6 +26,13 @@ public partial class CredentialsWindow : Window
         Closed += (_, _) => _run?.Cancel();
     }
 
+    internal void ShowUpdate()
+    {
+        var update = Updates.Available;
+        UpdateMessage.Text = update == null ? "" : $"Update available · {update.Version}  ";
+        UpdateBar.Visibility = update == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     internal void LoadSettings(Settings settings)
     {
         _connections.Clear();
@@ -71,7 +78,7 @@ public partial class CredentialsWindow : Window
     }
 
     private void About(object sender, RoutedEventArgs e) =>
-        new AboutWindow { Owner = this }.ShowDialog();
+        ((App)Application.Current).ShowAbout();
 
     private void RefreshConnections(object sender, RoutedEventArgs e) => RefreshRequested?.Invoke();
 

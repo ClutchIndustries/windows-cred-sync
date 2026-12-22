@@ -29,7 +29,7 @@ public partial class CredentialsWindow
         }
         try
         {
-            Log($"Windows Cred Sync {typeof(App).Assembly.GetName().Version!.ToString(3)} · {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
+            Log($"Clutch Cred Sync {Updates.Installed} · {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
             var settings = SettingsStore.Read();
             if (settings.Hosts.Count == 0)
             {
