@@ -17,7 +17,7 @@ internal sealed class UserCredentials
     private static readonly string Folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ClutchFrontier", "WindowsCredSync");
     private static readonly string FileName = Path.Combine(Folder, "credentials.dat");
-    internal static readonly string LegacyFile = Path.Combine(Folder, "config.dat");
+    private static readonly string LegacyFile = Path.Combine(Folder, "config.dat");
 
     // A missing key still needs a decision. A saved null is an explicit skip.
     private readonly Dictionary<string, UserCredential?> _values;
@@ -37,15 +37,6 @@ internal sealed class UserCredentials
         var json = ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser);
         try { return JsonSerializer.Deserialize<T>(json) ?? throw new InvalidDataException("Empty configuration."); }
         finally { CryptographicOperations.ZeroMemory(json); }
-    }
-
-    public static Settings ImportLayout()
-    {
-        var settings = Decrypt<Settings>(LegacyFile);
-        foreach (var host in settings.Hosts)
-            if (host.Shares.Count > 0 && !host.Logins.Any(l => l.Service == Service.SMB))
-                host.Logins.Add(new(Service.SMB, ""));
-        return settings;
     }
 
     public static UserCredentials Read()

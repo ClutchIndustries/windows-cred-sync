@@ -30,12 +30,7 @@ public partial class App : Application
                 using var identity = WindowsIdentity.GetCurrent();
                 if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
                     throw new UnauthorizedAccessException("Administrator access is required to change machine settings.");
-                var settings = SettingsStore.Read();
-                if (settings.Hosts.Count == 0 && System.IO.File.Exists(UserCredentials.LegacyFile) &&
-                    MessageBox.Show("Import this account's previous host names, IP addresses, credential requirements and drives for review? Passwords stay private.",
-                        "Windows Cred Sync", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
-                    settings = UserCredentials.ImportLayout();
-                new SettingsWindow(settings).ShowDialog();
+                new SettingsWindow(SettingsStore.Read()).ShowDialog();
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Machine settings"); }
             Shutdown();

@@ -31,11 +31,11 @@ Without an active pin or an explicit address list, any successful Windows name l
 
 ## Storage and maintenance
 
-Machine settings are stored under `HKLM\SOFTWARE\Clutch Industries\Windows Cred Sync`. The service accepts refresh requests for administrator-configured names. It preserves unrelated LMHOSTS entries and reports conflicting manual entries.
+The tray app and service read machine settings from `%ProgramData%\ClutchFrontier\WindowsCredSync\settings.json`. Use **Admin settings** to configure an empty machine. The service accepts refresh requests for administrator-configured names. It preserves unrelated LMHOSTS entries and reports conflicting manual entries.
 
 Credentials and skips are stored in `%APPDATA%\ClutchFrontier\WindowsCredSync\credentials.dat` with [current-user DPAPI](https://learn.microsoft.com/dotnet/api/system.security.cryptography.protecteddata). Keep access to the original Windows profile.
 
-Setup attempts to remove the previous per-user MSI for the current account. Other accounts clean up their own installations at sign-in. An administrator can import the layout from their previous `config.dat` when configuring an empty machine. Each user’s matching credentials are read from their own previous file until they save a new credentials file.
+Setup attempts to remove the previous per-user MSI for the current account. Other accounts clean up their own installations at sign-in. Each user’s matching credentials are read from their own previous `config.dat` until they save a new credentials file.
 
 Rerun the same MSI to **Repair** or **Uninstall**. Uninstall removes the app, service, startup registration and managed LMHOSTS entries. Machine configuration, user files, Windows credentials and mapped drives remain.
 

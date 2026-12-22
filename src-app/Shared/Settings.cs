@@ -2,10 +2,11 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Net;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using Microsoft.Win32;
 
 namespace WindowsCredSync;
 
@@ -179,21 +180,75 @@ public sealed class Settings
 
 internal static class SettingsStore
 {
-    private const string Key = @"SOFTWARE\Clutch Industries\Windows Cred Sync";
+    private static readonly string VendorFolder = Path.GetFullPath("ClutchFrontier",
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
+    private static readonly string Folder = Path.Combine(VendorFolder, "WindowsCredSync");
+    private static readonly string FileName = Path.Combine(Folder, "settings.json");
+
+    private static bool IsTrusted(IdentityReference? identity) => identity is SecurityIdentifier sid &&
+        (sid.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid) || sid.IsWellKnown(WellKnownSidType.LocalSystemSid));
+
+    // The service trusts this file for LMHOSTS policy. A standard user could have
+    // created the directories in ProgramData before the first admin save.
+    private static void CheckAccess(string path, FileSystemSecurity security)
+    {
+        var allowed = FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize;
+        if (path == VendorFolder) allowed |= FileSystemRights.CreateDirectories | FileSystemRights.CreateFiles;
+        if (!IsTrusted(security.GetOwner(typeof(SecurityIdentifier))))
+            throw new UnauthorizedAccessException($"Administrators or SYSTEM must own {path}.");
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            if (rule.AccessControlType == AccessControlType.Allow && !IsTrusted(rule.IdentityReference) &&
+                !rule.PropagationFlags.HasFlag(PropagationFlags.InheritOnly) && (rule.FileSystemRights & ~allowed) != 0)
+                throw new UnauthorizedAccessException($"Unsafe write permissions on {path}.");
+    }
+
+    private static void CheckFolder(string path)
+    {
+        if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
+            throw new InvalidDataException($"Cannot use a linked settings directory: {path}");
+        CheckAccess(path, new DirectoryInfo(path).GetAccessControl());
+    }
 
     public static Settings Read()
     {
-        using var key = Registry.LocalMachine.OpenSubKey(Key);
-        if (key?.GetValue("Configuration") is not string json) return new();
-        var settings = JsonSerializer.Deserialize<Settings>(json) ?? throw new InvalidDataException("Empty machine configuration.");
-        settings.Validate();
-        return settings;
+        try
+        {
+            CheckFolder(VendorFolder);
+            CheckFolder(Folder);
+            if (File.GetAttributes(FileName).HasFlag(FileAttributes.ReparsePoint))
+                throw new InvalidDataException("Cannot use a linked machine settings file.");
+            using var file = File.Open(FileName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            CheckAccess(FileName, file.GetAccessControl());
+            var settings = JsonSerializer.Deserialize<Settings>(file) ?? throw new InvalidDataException("Empty machine configuration.");
+            settings.Validate();
+            return settings;
+        }
+        catch (FileNotFoundException) { return new(); }
+        catch (DirectoryNotFoundException) { return new(); }
     }
 
     public static void Save(Settings settings)
     {
         settings.Validate();
-        using var key = Registry.LocalMachine.CreateSubKey(Key);
-        key.SetValue("Configuration", JsonSerializer.Serialize(settings), RegistryValueKind.String);
+        var security = new DirectorySecurity();
+        // Administrators and SYSTEM have full control. Users can read and traverse.
+        security.SetSecurityDescriptorSddlForm("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FRFX;;;BU)");
+        foreach (var path in new[] { VendorFolder, Folder })
+        {
+            new DirectoryInfo(path).Create(security);
+            CheckFolder(path);
+        }
+
+        var fileSecurity = new FileSecurity();
+        fileSecurity.SetSecurityDescriptorSddlForm("O:BAD:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;FR;;;BU)");
+        var temp = new FileInfo(Path.Combine(Folder, Path.GetRandomFileName()));
+        try
+        {
+            using (var file = temp.Create(FileMode.CreateNew, FileSystemRights.Write | FileSystemRights.Synchronize,
+                FileShare.None, 4096, FileOptions.None, fileSecurity))
+                JsonSerializer.Serialize(file, settings);
+            File.Move(temp.FullName, FileName, overwrite: true);
+        }
+        finally { temp.Delete(); }
     }
 }
