@@ -5,25 +5,27 @@ Windows Cred Sync refreshes network credentials and maps drives at sign-in on Wi
 ## Install and configure
 
 1. Quit the tray app before updating. Run the x64 MSI from [GitHub Releases](https://github.com/clutchindustries/windows-cred-sync/releases), choose **Install** and approve installation of the app and Windows service. Select **Finish** to open settings.
-2. Choose **Machine settings (admin)**. Add a host and enter its computer name. Use **Alternative name** for another route to the same server, such as a VPN name. Sync tries the names in order and uses the first verified name for host-based credentials and drives.
+2. Choose **Admin settings**. Add a host and enter its computer name. Use **Alternative name** for another route to the same server, such as a VPN name. Sync tries the names in order and uses the first verified name for drives.
 3. Leave the address list empty to use Windows name resolution. To pin a short name, enable **Manage LMHOSTS for pinned addresses** and use **Up** and **Down** to set priority. The service pins the first address that answers ping. If none answers, it removes its override and uses Windows name resolution.
 4. To restrict a name to a list of allowed IPv4 addresses, clear the LMHOSTS option and enter the addresses. Every Windows result must be on the list.
 5. If a name requires WireGuard, enter its tunnel. Automatic activation requires an [installed tunnel service](https://github.com/WireGuard/wireguard-windows/blob/master/docs/enterprise.md) and permission to start it. The app checks the adapter state.
-6. Add credential requirements and drives. Enter paths relative to the server, such as `Data\Reports`. Adding a drive requires SMB credentials. SQL targets use `host:port` for clients that consult Windows credentials. Choose **Save for all users**, then **Apply** in the user window.
+6. Add credential requirements and drives. Enter paths relative to the server, such as `Data\Reports`. Adding a drive requires SMB credentials. Choose **Save for all users**, then **Apply** in the user window.
 
 ## Sign in and sync
 
-Run the tray app as the signed-in user. Each new credential requirement prompts for **Save** or **Skip**. Both choices are remembered. Double-click the tray icon and choose **Change** to revise a choice, then **Apply**. Only an administrator can change the SQL port in machine settings. Skipping SMB or failing to save the SMB credential skips that host’s drive mappings.
+Run the tray app as the signed-in user. Each new sign-in prompts for **Save** or **Skip**. Both choices are remembered. Click the icon near the clock and choose **Change** to revise a choice, then **Apply**. Skipping shared folders or failing to save that sign-in skips the associated drives.
 
-**Save** immediately updates [Windows Credential Manager](https://learn.microsoft.com/windows/win32/api/wincred/nf-wincred-credwritew) for your account, even offline. SMB, SQL and RDP entries cover each configured server name. Windows and Generic entries use the exact configured target. **Skip** leaves existing Windows entries untouched. Sign-in and **Apply** refresh saved entries before connection checks.
+**Save** immediately updates [Windows Credential Manager](https://learn.microsoft.com/windows/win32/api/wincred/nf-wincred-credwritew) for your account, even offline. SMB and RDP entries cover each configured server name. Windows and Generic entries use the exact configured target. **Skip** leaves existing Windows entries untouched. Sign-in and **Apply** refresh saved entries before connection checks.
 
 To open `\\server\share` directly in Explorer, save an SMB credential for that server name. A bare SMB user name uses the primary server's local account. Enter `DOMAIN\user` or a user principal name for a domain account.
 
-Sync leaves unrelated drives and open files alone. New mappings last for the session. Mapping drives restarts Explorer and may close folder windows. Use **Reapply Mapping** after changing networks. The tray shows the last result, with gray for idle, yellow for working, green for success and red for errors.
+After changing networks, right-click the icon and choose **Refresh connections**. Sync leaves working drives at the correct location, unrelated drives and open files alone. New drives last for the session. When a drive is added or reconnected, a notice appears before File Explorer restarts. Open folder windows may close.
 
-## Diagnose name resolution
+## Test connections
 
-Double-click the tray icon and choose **Test connections**. The report checks every saved name without changing credentials, drives, tunnels or LMHOSTS. **Copy report** includes computer names and IP addresses. Review it before sharing.
+Click the icon near the clock and choose **Test connections**. The test checks every name and tries each saved shared folder sign-in once using the first eligible name. It leaves drives and settings unchanged. **Technical details** and **Copy report** include network names, addresses and error messages. Review the report before sharing.
+
+SMB checks use a separate Windows network session and try to open each configured folder.
 
 Without an active pin or an explicit address list, any successful Windows name lookup is sufficient. An active pin requires Windows to return only the pinned address.
 

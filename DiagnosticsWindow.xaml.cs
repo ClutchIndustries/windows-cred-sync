@@ -24,29 +24,36 @@ public partial class DiagnosticsWindow : Window
         using var run = new CancellationTokenSource();
         _run = run;
         RunButton.Content = "Cancel test";
-        Status.Text = "Checking saved connections…";
+        Status.Text = "Checking your connections…";
         Report.Clear();
+        Results.Clear();
         void Log(string line) => Report.AppendText(line + Environment.NewLine);
+        void Result(string line)
+        {
+            Results.AppendText(line + Environment.NewLine);
+            Log(line);
+        }
         try
         {
             Log($"Windows Cred Sync {typeof(App).Assembly.GetName().Version!.ToString(3)} · {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
             var settings = SettingsStore.Read();
             if (settings.Hosts.Count == 0)
             {
-                Status.Text = "No hosts configured";
-                Log("An administrator can add hosts in Machine settings.");
+                Status.Text = "No connections to test";
+                Result("Ask your administrator to set up connections for this computer.");
                 return;
             }
-            Status.Text = await ConnectionDiagnostics.RunAsync(settings, Log, run.Token);
+            Status.Text = await ConnectionDiagnostics.RunAsync(settings, UserCredentials.Read(), Log, Result, run.Token);
         }
         catch (OperationCanceledException) when (run.IsCancellationRequested)
         {
             Status.Text = "Test canceled";
-            Log("Test canceled.");
+            Result("Test canceled.");
         }
         catch (Exception ex)
         {
             Status.Text = "Could not finish testing";
+            Result("Try again or copy the report for your support team.");
             Log(ex.Message);
         }
         finally

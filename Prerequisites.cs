@@ -29,7 +29,7 @@ internal static class Prerequisites
                 }
             }
             if (attempt == 5) throw new IOException(string.Join(Environment.NewLine, failures));
-            progress.Report($"{host.Name} · Verification failed. Retrying ({attempt}/4)…");
+            progress.Report($"{host.Name} · Couldn't connect. Trying again ({attempt}/4)…");
             await Task.Delay(TimeSpan.FromSeconds(attempt * 2), token);
         }
     }
@@ -40,7 +40,7 @@ internal static class Prerequisites
         {
             if (host.StartTunnel && requested.Add(host.Tunnel))
             {
-                progress.Report($"{host.Name} · Starting WireGuard tunnel {host.Tunnel}");
+                progress.Report($"{host.Name} · Connecting to your work network…");
                 int code = await StartTunnelAsync(host.Tunnel, token);
                 if (code is not (0 or 1056)) // already running
                     throw new Win32Exception(code, $"Cannot start WireGuard tunnel {host.Tunnel}. {new Win32Exception(code).Message}");
@@ -51,13 +51,13 @@ internal static class Prerequisites
         string? pin = null;
         if (host.ManageLmhosts && host.Addresses.Count > 0)
         {
-            progress.Report($"{host.Name} · Checking pinned addresses");
+            progress.Report($"{host.Name} · Finding the best connection…");
             pin = await LmhostsClient.SendAsync($"CHECK {host.Name}", token, host.Addresses.Count);
             if (pin != null && !host.Addresses.Any(a => a.Ip == pin))
                 throw new IOException("Machine settings changed during sync. Apply again.");
         }
 
-        progress.Report($"{host.Name} · Checking {pin ?? "local resolution"}");
+        progress.Report($"{host.Name} · Checking your connection…");
         await ResolveAsync(host, pin, token);
         if (host.Tunnel != "" && !TunnelUp(host.Tunnel))
             throw new IOException($"WireGuard tunnel {host.Tunnel} disconnected.");

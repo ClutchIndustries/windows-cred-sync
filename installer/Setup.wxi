@@ -21,9 +21,9 @@
       <Control Id="Title" Type="Text" X="66" Y="15" Width="280" Height="22" Text="{\Heading}[ProductName]"/>
       <Control Id="Version" Type="Text" X="66" Y="38" Width="275" Height="15" Text="[Manufacturer]   /   Version [ProductVersion]"/>
       <Control Id="Intro" Type="Text" X="20" Y="67" Width="320" Height="32"
-               Text="Refresh your network credentials and map shared drives when you sign in to Windows."/>
+               Text="Windows Cred Sync uses your saved passwords to connect your shared drives when you sign in to Windows."/>
       <Control Id="Scope" Type="Text" X="20" Y="103" Width="320" Height="38"
-               Text="Install the app and LMHOSTS service for all users. Setup replaces previous per-user installs and keeps saved credentials private."/>
+               Text="Setup replaces older copies and installs the app for everyone who uses this computer. Each person keeps their own saved passwords."/>
       <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
       <Control Id="Cancel" Type="PushButton" X="274" Y="157" Width="68" Height="21" Cancel="yes" Text="Cancel">
         <Publish Event="EndDialog" Value="Exit"/>
@@ -40,14 +40,14 @@
       <Control Id="Logo" Type="Icon" X="18" Y="16" Width="36" Height="36" IconSize="48" FixedSize="yes" Text="SetupIcon"/>
       <Control Id="Title" Type="Text" X="66" Y="15" Width="280" Height="22" Text="{\Heading}[ProductName]"/>
       <Control Id="Version" Type="Text" X="66" Y="38" Width="275" Height="15" Text="Version [ProductVersion] is installed."/>
-      <Control Id="Quit" Type="Text" X="20" Y="62" Width="320" Height="20" Text="Quit the app from the system tray before continuing."/>
+      <Control Id="Quit" Type="Text" X="20" Y="62" Width="320" Height="20" Text="First, right-click the app icon near the clock and choose Quit."/>
       <Control Id="RepairInfo" Type="Text" X="106" Y="83" Width="236" Height="28"
                Text="Restore the app and its shortcuts. Keep your saved settings."/>
       <Control Id="Uninstall" Type="PushButton" X="18" Y="116" Width="76" Height="21" Text="&amp;Uninstall">
         <Publish Event="NewDialog" Value="ConfirmRemoveDlg"/>
       </Control>
       <Control Id="RemoveInfo" Type="Text" X="106" Y="115" Width="236" Height="28"
-               Text="Remove the app and service for all users."/>
+               Text="Remove the app for everyone on this computer."/>
       <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
       <Control Id="Cancel" Type="PushButton" X="274" Y="157" Width="68" Height="21" Cancel="yes" Text="Cancel">
         <Publish Event="EndDialog" Value="Exit"/>
@@ -60,9 +60,9 @@
       </Control>
       <Control Id="Title" Type="Text" X="20" Y="20" Width="320" Height="26" Text="{\Heading}Uninstall [ProductName]?"/>
       <Control Id="Info" Type="Text" X="20" Y="58" Width="320" Height="34"
-               Text="Setup will remove the app, service, shortcuts and managed LMHOSTS entries for all users."/>
+               Text="This removes the app and its shortcuts for everyone who uses this computer. It also undoes changes the app made to find shared computers."/>
       <Control Id="Keep" Type="Text" X="20" Y="98" Width="320" Height="36"
-               Text="Machine settings, personal credentials and mapped drives will stay on this computer."/>
+               Text="Your settings, saved passwords and shared drives will stay on this computer."/>
       <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
       <Control Id="Remove" Type="PushButton" X="190" Y="157" Width="76" Height="21" Text="&amp;Uninstall">
         <Publish Event="Remove" Value="ALL" Order="1"/>

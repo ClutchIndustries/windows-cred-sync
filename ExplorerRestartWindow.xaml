@@ -1,0 +1,16 @@
+<Window x:Class="WindowsCredSync.ExplorerRestartWindow" x:ClassModifier="internal"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Windows Cred Sync" Width="430" SizeToContent="Height"
+    WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="NoResize"
+    ShowInTaskbar="False" ShowActivated="False" Topmost="True" Background="White">
+    <Border BorderBrush="{StaticResource Accent}" BorderThickness="1" Padding="24">
+        <StackPanel>
+            <TextBlock Text="Updating your shared drives" Style="{StaticResource Heading}"/>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,16"
+                       Text="Windows Cred Sync is restarting File Explorer to show your drives. Your desktop and taskbar may disappear briefly, and open folder windows may close."/>
+            <ProgressBar IsIndeterminate="True" Height="5" Foreground="{StaticResource Accent}"/>
+            <TextBlock Style="{StaticResource Hint}" Margin="0,12,0,0" Text="This message will close automatically."/>
+        </StackPanel>
+    </Border>
+</Window>

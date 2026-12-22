@@ -3,7 +3,7 @@
   <Product Id="*" Name="Windows Cred Sync" Manufacturer="Clutch Industries"
            Language="1033" Version="$(var.Version)" UpgradeCode="2695C408-AEF7-44E8-A811-88EC73E14855">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>
-    <Condition Message="Windows Cred Sync requires a machine-wide installation.">ALLUSERS=1</Condition>
+    <Condition Message="Install Windows Cred Sync for everyone who uses this computer.">ALLUSERS=1</Condition>
     <MediaTemplate EmbedCab="yes"/>
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of Windows Cred Sync is already installed."/>

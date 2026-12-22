@@ -17,7 +17,7 @@ public partial class App : Application
     private Forms.ToolStripItem _reapply = null!;
     private CredentialsWindow? _window;
     private State _state;
-    private string _summary = "Waiting for machine settings";
+    private string _summary = "Waiting for setup";
     private string _details = "";
 
     protected override void OnStartup(StartupEventArgs e)
@@ -68,7 +68,7 @@ public partial class App : Application
             }
             catch (Exception ex)
             {
-                MessageBox.Show(ex.Message, "Could not read machine settings");
+                MessageBox.Show(ex.Message, "Could not load settings for this computer");
                 Shutdown(1);
                 return;
             }
@@ -85,17 +85,20 @@ public partial class App : Application
             Dispatcher.BeginInvoke(OpenSettings), null, Timeout.Infinite, false);
 
         var menu = new Forms.ContextMenuStrip();
-        _reapply = menu.Items.Add("Reapply Mapping", null, (_, _) => Apply());
-        menu.Items.Add("Open Settings", null, (_, _) => OpenSettings());
+        _reapply = menu.Items.Add("Refresh connections", null, (_, _) => Apply());
+        menu.Items.Add("Open settings", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => Shutdown());
         _tray = new Forms.NotifyIcon { ContextMenuStrip = menu };
-        _tray.DoubleClick += (_, _) => OpenSettings();
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left) OpenSettings();
+        };
         Update(State.Idle, _summary);
         _tray.Visible = true;
         if (e.Args is ["--setup"])
         {
-            Update(State.Idle, "Review your credentials and machine settings");
+            Update(State.Idle, "Review your sign-ins and connections");
             OpenSettings();
         }
         else Apply(initial: e.Args is not ["--logon"]);
@@ -128,7 +131,7 @@ public partial class App : Application
         try
         {
             var settings = SettingsStore.Read();
-            Update(State.Working, "Checking credentials…");
+            Update(State.Working, "Checking your sign-ins…");
             var credentials = UserCredentials.Read();
             foreach (var host in settings.Hosts)
                 foreach (var login in host.Logins)
@@ -138,17 +141,28 @@ public partial class App : Application
             if (settings.Hosts.Count == 0)
             {
                 await LmhostsClient.SendAsync("PRUNE", _stop.Token);
-                Update(State.Idle, "An administrator can add hosts in machine settings");
+                Update(State.Idle, "Ask your administrator to set up connections for this computer.");
                 if (initial) OpenSettings();
                 return;
             }
 
-            Update(State.Working, "Updating Windows Credential Manager…");
+            Update(State.Working, "Updating your saved sign-ins…");
             var progress = new Progress<string>(message =>
             {
                 if (_state == State.Working) Update(State.Working, message);
             });
             var result = await Sync.ApplyAsync(settings, credentials, progress, _stop.Token);
+            if (result.DrivesChanged)
+            {
+                Update(State.Working, "Restarting File Explorer to show your drives…");
+                try { await new ExplorerRestartWindow().RestartAsync(_stop.Token); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Update(State.Error, "File Explorer couldn't restart. Sign out and back in to see your drives.",
+                        $"{result.Details}\n{ex.Message}");
+                    return;
+                }
+            }
             Update(result.Success ? State.Ready : State.Error, result.Summary, result.Details);
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }

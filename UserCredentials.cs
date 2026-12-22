@@ -6,8 +6,8 @@ namespace WindowsCredSync;
 
 internal sealed record UserCredential(string Username, byte[] ProtectedPassword)
 {
-    // A bare SMB user is a local account on the primary server, even through a VPN alias.
-    internal UserCredential ForSmb(string server) =>
+    // A bare network user is a local account on the primary server, even through a VPN alias.
+    internal UserCredential ForServer(string server) =>
         Username.Contains('\\') || Username.Contains('@')
             ? this : this with { Username = $@"{server.Split('.')[0]}\{Username}" };
 }
@@ -51,12 +51,18 @@ internal sealed class UserCredentials
     public static UserCredentials Read()
     {
         if (File.Exists(FileName))
-            return new(Decrypt<Dictionary<string, UserCredential?>>(FileName));
+        {
+            var values = Decrypt<Dictionary<string, UserCredential?>>(FileName);
+            foreach (var key in values.Keys.ToArray())
+                if (key.Split('/', 3) is not [_, var service, _] || !Enum.IsDefined(typeof(Service), service))
+                    values.Remove(key);
+            return new(values);
+        }
         var result = new UserCredentials([]);
         if (File.Exists(LegacyFile))
         {
             foreach (var host in Decrypt<LegacySettings>(LegacyFile).Hosts)
-                foreach (var login in host.Logins)
+                foreach (var login in host.Logins.Where(l => Enum.IsDefined(l.Service)))
                     result._values.Add(new Login(login.Service, login.Target).Key(host.Name),
                         new(login.Username, login.ProtectedPassword));
         }

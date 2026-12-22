@@ -27,19 +27,18 @@ public partial class LoginWindow : Window
         _credentials = credentials;
         _saved = credentials.Get(login.Key(host.Name));
         Title = "Windows Cred Sync";
-        Heading.Text = $"Your credentials for {host.Name}";
+        Heading.Text = $"Sign in to {host.Name}";
         RequirementEditor.Visibility = Visibility.Collapsed;
-        ManagedTarget.Text = $"{login.Service} · {string.Join(", ", login.Targets(host))}";
+        ManagedTarget.Text = login.Label;
         ManagedHint.Text = login.Service switch
         {
-            Service.SQL => $"TCP port {login.Target} is set by your administrator.",
-            Service.SMB => $@"A bare user name uses {host.Name.Split('.')[0]}\user. Skipping SMB skips drive mappings.",
-            _ => "Your administrator sets the credential target."
+            Service.SMB => $"Enter your user name for {host.Name}. If you skip, we won't connect its shared drives.",
+            _ => "Use the account your administrator gave you for this connection."
         };
         Secret.Visibility = SkipButton.Visibility = Visibility.Visible;
         DoneButton.Content = "Save";
         User.Text = _saved?.Username ?? "";
-        PasswordHint.Text = _saved == null ? "Protected for your Windows account." : "Leave blank to keep the saved password.";
+        PasswordHint.Text = _saved == null ? "Saved only for your Windows account." : "Leave blank to keep your saved password.";
         Loaded += (_, _) => User.Focus();
     }
 
@@ -57,14 +56,13 @@ public partial class LoginWindow : Window
     private void ServiceChanged(object sender, SelectionChangedEventArgs e)
     {
         if (Kind.SelectedItem is not Service service) return;
-        TargetPanel.Visibility = service is Service.SQL or Service.Windows or Service.Generic
+        TargetPanel.Visibility = service is Service.Windows or Service.Generic
             ? Visibility.Visible : Visibility.Collapsed;
-        TargetLabel.Text = service == Service.SQL ? "TCP port" : "Credential Manager target";
-        Target.Text = service == _existing?.Service ? _existing.Target : service == Service.SQL ? "1433" : "";
+        TargetLabel.Text = "Credential Manager target";
+        Target.Text = service == _existing?.Service ? _existing.Target : "";
         Hint.Text = service switch
         {
             Service.SMB => $"Windows network credential for {_host}. Used to map this host’s drives.",
-            Service.SQL => $"Windows authentication for {_host}:port. SQL logins require client support.",
             Service.RDP => $"Remote Desktop credential for TERMSRV/{_host}.",
             Service.Windows => "Enter the exact Windows network target, such as a server alias.",
             _ => "Enter the exact target your application uses to read generic credentials."
@@ -84,27 +82,21 @@ public partial class LoginWindow : Window
                 string? error = _credentials.Save(_configuredHost!, _existing!, value);
                 Password.Clear();
                 if (error != null)
-                    MessageBox.Show(this, $"Saved in Windows Cred Sync. Some Windows credentials could not be updated.\n\n{error}\n\nChoose Apply to retry.",
-                        "Credential saved locally", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(this, $"The app saved your sign-in, but Windows couldn't update it. Choose Apply to try again.\n\n{error}",
+                        "Sign-in saved in the app", MessageBoxButton.OK, MessageBoxImage.Warning);
                 DialogResult = true;
                 return;
             }
             var service = (Service)Kind.SelectedItem;
             string target = Target.Text.Trim();
             if (TargetPanel.Visibility == Visibility.Visible && target.Length == 0)
-                throw new ArgumentException("Enter a credential target or port.");
-            if (service == Service.SQL)
-            {
-                if (!ushort.TryParse(target, out var port) || port == 0)
-                    throw new ArgumentException("Enter a port from 1 through 65535.");
-                target = port.ToString();
-            }
+                throw new ArgumentException("Enter a credential target.");
             Result = new Login(service, target);
             DialogResult = true;
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, "Check credential", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, ex.Message, _credentials == null ? "Check credential" : "Check your sign-in", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 }

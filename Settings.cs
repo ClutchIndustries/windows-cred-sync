@@ -9,18 +9,41 @@ using Microsoft.Win32;
 
 namespace WindowsCredSync;
 
-[JsonConverter(typeof(JsonStringEnumConverter<Service>))]
-public enum Service { SMB, SQL, RDP, Windows, Generic }
+[JsonConverter(typeof(ServiceConverter))]
+public enum Service { SMB = 0, RDP = 2, Windows = 3, Generic = 4 }
+
+internal sealed class ServiceConverter : JsonConverter<Service>
+{
+    public override Service Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String && reader.GetString() is string name &&
+            Enum.TryParse<Service>(name, true, out var service) &&
+            name.Equals(Enum.GetName(service), StringComparison.OrdinalIgnoreCase)) return service;
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var id)) return (Service)id;
+        reader.Skip();
+        return (Service)(-1);
+    }
+
+    public override void Write(Utf8JsonWriter writer, Service value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString());
+}
 
 public sealed record Login(Service Service, string Target)
 {
+    internal string Label => Service switch
+    {
+        Service.SMB => "Shared folders",
+        Service.RDP => "Remote Desktop",
+        Service.Windows => $"Windows · {Target}",
+        _ => $"App · {Target}"
+    };
+
     public string Key(string host) => $"{host}/{Service}/{Address(host)}";
     public IEnumerable<string> Targets(Host host) =>
         host.Endpoints.Select(e => Address(e.Name)).Distinct(StringComparer.OrdinalIgnoreCase);
     public string Address(string host) => Service switch
     {
         Service.SMB => host,
-        Service.SQL => $"{host}:{Target}",
         Service.RDP => $"TERMSRV/{host}",
         _ => Target
     };
@@ -92,12 +115,18 @@ public class HostEndpoint : INotifyPropertyChanged
 }
 
 // Keep the primary connection at the original location in saved configurations.
-public sealed class Host : HostEndpoint
+public sealed class Host : HostEndpoint, IJsonOnDeserialized
 {
     public ObservableCollection<HostEndpoint> Alternatives { get; set; } = [];
     internal IEnumerable<HostEndpoint> Endpoints => Alternatives.Prepend(this);
     public ObservableCollection<Login> Logins { get; set; } = [];
     public ObservableCollection<Share> Shares { get; set; } = [];
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        foreach (var login in Logins.Where(l => l == null || !Enum.IsDefined(l.Service)).ToArray())
+            Logins.Remove(login);
+    }
 }
 
 public sealed class Settings
@@ -125,8 +154,6 @@ public sealed class Settings
                     string.IsNullOrWhiteSpace(address) || address.Any(char.IsControl) || address.Contains('*') ||
                     (login.Service != Service.Generic && address.Length > 337))
                     throw new InvalidDataException($"Check the credential for {host.Name}. Wildcards are not supported.");
-                if (login.Service == Service.SQL && (!ushort.TryParse(login.Target, out var port) || port == 0 || port.ToString() != login.Target))
-                    throw new InvalidDataException($"Enter a SQL port from 1 through 65535 for {host.Name}.");
                 foreach (var target in login.Targets(host))
                     if (!targets.Add($"{login.Service == Service.Generic}/{target}"))
                         throw new InvalidDataException($"Multiple credentials would overwrite {target}.");

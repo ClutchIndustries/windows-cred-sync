@@ -22,7 +22,7 @@
             <TextBlock Text="Password" Margin="0,12,0,4"/>
             <PasswordBox x:Name="Password" MaxLength="1280"/>
             <TextBlock x:Name="PasswordHint" Style="{StaticResource Hint}"/>
-            <TextBlock Style="{StaticResource Hint}" Text="Save updates Windows Credential Manager immediately. Skip remembers your choice and leaves existing Windows entries unchanged."/>
+            <TextBlock Style="{StaticResource Hint}" Text="Choose Save to update your password in Windows right away. If you skip, we won't ask again or remove passwords from Windows. You can change your choice in settings."/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
             <Button Content="Cancel" IsCancel="True" Padding="16,7" Margin="0,0,8,0"/>
