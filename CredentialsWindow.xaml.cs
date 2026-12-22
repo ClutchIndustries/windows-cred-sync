@@ -38,8 +38,12 @@ public partial class CredentialsWindow : Window
         Status.Text = status;
         Status.Foreground = failed ? Brushes.LightSalmon : Brushes.White;
         Details.Text = details;
-        IsEnabled = !busy;
+        Details.Visibility = details.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Rows.IsEnabled = ApplyButton.IsEnabled = ConfigureButton.IsEnabled = !busy;
     }
+
+    private void TestConnections(object sender, RoutedEventArgs e) =>
+        new DiagnosticsWindow { Owner = this }.ShowDialog();
 
     private void Change(object sender, RoutedEventArgs e)
     {

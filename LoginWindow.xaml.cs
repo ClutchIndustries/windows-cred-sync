@@ -26,13 +26,18 @@ public partial class LoginWindow : Window
         _saved = credentials.Get(login.Key(host.Name));
         Title = "Windows Cred Sync";
         Heading.Text = $"Your credentials for {host.Name}";
-        Kind.IsEnabled = Target.IsEnabled = false;
+        RequirementEditor.Visibility = Visibility.Collapsed;
+        ManagedTarget.Text = $"{login.Service} · {login.Address(host.Name)}";
+        ManagedHint.Text = login.Service switch
+        {
+            Service.SQL => $"TCP port {login.Target} is set by your administrator.",
+            Service.SMB => $"Skipping SMB also skips drive mappings for {host.Name}.",
+            _ => "Your administrator sets the credential target."
+        };
         Secret.Visibility = SkipButton.Visibility = Visibility.Visible;
         DoneButton.Content = "Save";
         User.Text = _saved?.Username ?? "";
         PasswordHint.Text = _saved == null ? "Protected for your Windows account." : "Leave blank to keep the saved password.";
-        if (login.Service == Service.SMB)
-            Hint.Text = $"Skipping SMB also skips drive mappings for {host.Name}.";
         Loaded += (_, _) => User.Focus();
     }
 
@@ -68,8 +73,6 @@ public partial class LoginWindow : Window
     {
         try
         {
-            var service = (Service)Kind.SelectedItem;
-            string target = Target.Text.Trim();
             if (_credentials != null)
             {
                 if (string.IsNullOrWhiteSpace(User.Text)) throw new ArgumentException("Enter a user name.");
@@ -80,6 +83,8 @@ public partial class LoginWindow : Window
                 DialogResult = true;
                 return;
             }
+            var service = (Service)Kind.SelectedItem;
+            string target = Target.Text.Trim();
             if (TargetPanel.Visibility == Visibility.Visible && target.Length == 0)
                 throw new ArgumentException("Enter a credential target or port.");
             if (service == Service.SQL)

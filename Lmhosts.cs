@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 
@@ -20,6 +21,23 @@ internal static class Lmhosts
             if (await responds(address.Ip)) return address.Ip;
         return null;
     }
+
+    internal static Task<string?> SelectPinAsync(HostEndpoint endpoint, CancellationToken token, Action<string>? log = null) =>
+        FirstRespondingAsync(endpoint.Addresses, async ip =>
+        {
+            using var ping = new Ping();
+            try
+            {
+                var reply = await ping.SendPingAsync(IPAddress.Parse(ip), TimeSpan.FromSeconds(2), cancellationToken: token);
+                log?.Invoke($"Ping {ip} · {reply.Status}" + (reply.Status == IPStatus.Success ? $" in {reply.RoundtripTime} ms" : ""));
+                return reply.Status == IPStatus.Success;
+            }
+            catch (PingException ex)
+            {
+                log?.Invoke($"Ping {ip} · {ex.GetBaseException().Message}");
+                return false;
+            }
+        });
 
     // The protocol carries only a short command or result, never credentials or file paths.
     internal static async Task SendAsync(Stream stream, string text, CancellationToken token)

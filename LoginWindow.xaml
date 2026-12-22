@@ -5,14 +5,18 @@
     WindowStartupLocation="CenterOwner" Background="White" Foreground="{StaticResource Ink}">
     <StackPanel Margin="24">
         <TextBlock x:Name="Heading" Text="Credential requirement" Style="{StaticResource Heading}"/>
-        <TextBlock Text="Service" Margin="0,16,0,4"/>
-        <ComboBox x:Name="Kind" SelectionChanged="ServiceChanged"/>
-        <TextBlock x:Name="Hint" Style="{StaticResource Hint}"/>
-        <StackPanel x:Name="TargetPanel">
-            <TextBlock x:Name="TargetLabel" Margin="0,8,0,4"/>
-            <TextBox x:Name="Target"/>
+        <StackPanel x:Name="RequirementEditor">
+            <TextBlock Text="Service" Margin="0,16,0,4"/>
+            <ComboBox x:Name="Kind" SelectionChanged="ServiceChanged"/>
+            <TextBlock x:Name="Hint" Style="{StaticResource Hint}"/>
+            <StackPanel x:Name="TargetPanel">
+                <TextBlock x:Name="TargetLabel" Margin="0,8,0,4"/>
+                <TextBox x:Name="Target"/>
+            </StackPanel>
         </StackPanel>
         <StackPanel x:Name="Secret" Visibility="Collapsed">
+            <TextBlock x:Name="ManagedTarget" FontWeight="SemiBold" Margin="0,12,0,0" TextWrapping="Wrap"/>
+            <TextBlock x:Name="ManagedHint" Style="{StaticResource Hint}"/>
             <TextBlock Text="User name" Margin="0,12,0,4"/>
             <TextBox x:Name="User" MaxLength="513"/>
             <TextBlock Text="Password" Margin="0,12,0,4"/>

@@ -29,9 +29,8 @@ internal static class Prerequisites
                     failures.Add($"{endpoint.Name}: {ex.Message}");
                 }
             }
-            string message = string.Join(" · ", failures);
-            if (attempt == 5) throw new IOException(message);
-            progress.Report($"{message} Retrying ({attempt}/4)…");
+            if (attempt == 5) throw new IOException(string.Join(Environment.NewLine, failures));
+            progress.Report($"{host.Name} · Verification failed. Retrying ({attempt}/4)…");
             await Task.Delay(TimeSpan.FromSeconds(attempt * 2), token);
         }
     }
@@ -60,48 +59,111 @@ internal static class Prerequisites
         }
 
         progress.Report($"{host.Name} · Checking {pin ?? "local resolution"}");
-        string cache = "";
-        if (host.CheckNetBios)
-        {
-            await RunAsync("nbtstat.exe", ["/a", host.Name], token);
-            var result = await RunAsync("nbtstat.exe", ["/c"], token);
-            if (result.Code != 0) throw new IOException("Could not read the NetBIOS cache.");
-            cache = result.Output;
-        }
-        var addresses = await Dns.GetHostAddressesAsync(host.Name, token).WaitAsync(TimeSpan.FromSeconds(8), token);
-        VerifyResolution(host, addresses, cache, pin);
+        await ResolveAsync(host, pin, token);
         if (host.Tunnel != "" && !TunnelUp(host.Tunnel))
             throw new IOException($"WireGuard tunnel {host.Tunnel} disconnected.");
     }
 
-    internal static void VerifyResolution(HostEndpoint host, IPAddress[] addresses, string cache, string? pin)
+    internal static async Task ResolveAsync(HostEndpoint host, string? pin, CancellationToken token,
+        Action<string>? log = null)
+    {
+        string[] cached = [];
+        Exception? cacheError = null;
+        if (host.CheckNetBios)
+        {
+            // A name query can warm the cache, but a valid reply need not leave a cache entry.
+            try
+            {
+                var query = await RunAsync("nbtstat.exe", ["/a", host.Name], token);
+                log?.Invoke($"nbtstat /a {host.Name} · exit {query.Code} · {RemoteNames(query.Output)}");
+            }
+            catch (Exception ex) when (ex is TimeoutException or Win32Exception or IOException)
+            {
+                log?.Invoke($"NetBIOS name query failed · {ex.Message}");
+            }
+            try
+            {
+                var result = await RunAsync("nbtstat.exe", ["/c"], token);
+                if (result.Code != 0) throw new IOException($"nbtstat /c exited with code {result.Code}.");
+                cached = CacheAddresses(result.Output, host.Name);
+                log?.Invoke($"NetBIOS cache for {host.Name} · {Describe(cached)}");
+            }
+            catch (Exception ex) when (ex is TimeoutException or Win32Exception or IOException)
+            {
+                cacheError = ex;
+                log?.Invoke($"NetBIOS cache unavailable · {ex.Message}");
+            }
+        }
+        IPAddress[] addresses;
+        try { addresses = await Dns.GetHostAddressesAsync(host.Name, token).WaitAsync(TimeSpan.FromSeconds(8), token); }
+        catch (SocketException ex) { throw new IOException($"Windows lookup failed ({ex.SocketErrorCode}). {ex.Message}", ex); }
+        catch (TimeoutException ex) { throw new IOException($"Windows lookup for {host.Name} timed out after 8 seconds.", ex); }
+        log?.Invoke($"Windows addresses · {Describe(addresses)}");
+        if (cacheError != null) throw new IOException($"Could not check the NetBIOS cache. {cacheError.Message}", cacheError);
+        var ip = VerifyResolution(host, addresses, cached, pin);
+        if (ip == null) return;
+
+        log?.Invoke($"No cache record. Checking the name directly at {ip}…");
+        var direct = await RunAsync("nbtstat.exe", ["/A", ip], token);
+        var names = RemoteNames(direct.Output);
+        log?.Invoke($"nbtstat /A {ip} · exit {direct.Code} · {names}");
+        if (direct.Code != 0 || !HasComputerName(direct.Output, host.Name))
+        {
+            throw new IOException($"Windows resolved {host.Name} to {ip}, but there was no matching NetBIOS cache entry. " +
+                $"Direct lookup at {ip} reported {names} (exit {direct.Code}). Check the computer's short name, " +
+                "NetBIOS over TCP/IP and the network firewall. For DNS-only hosts, ask an administrator to clear NetBIOS verification.");
+        }
+    }
+
+    private static string Describe<T>(T[] values) => values.Length == 0 ? "none" : string.Join(", ", values);
+
+    // Return a direct lookup candidate only when there is no conflicting address evidence.
+    internal static string? VerifyResolution(HostEndpoint host, IPAddress[] addresses, string[] cached, string? pin)
     {
         if (addresses.Length == 0) throw new IOException($"Windows could not resolve {host.Name}.");
         string[] expected = host.CheckNetBios ? (pin == null ? [] : [pin]) : host.Addresses.Select(a => a.Ip).ToArray();
         if (expected.Length > 0 && addresses.Any(ip => !expected.Contains(ip.ToString())))
-            throw new IOException($"Expected {string.Join(", ", expected)}. Windows returned {string.Join(", ", addresses.Select(a => a.ToString()))}.");
-        if (!host.CheckNetBios) return;
+            throw new IOException($"Expected {Describe(expected)}. Windows returned {Describe(addresses)}. Check the configured addresses and active network.");
+        if (!host.CheckNetBios) return null;
 
         var ipv4 = addresses.Where(ip => ip.AddressFamily == AddressFamily.InterNetwork).Distinct().ToArray();
-        if (ipv4.Length != 1 || !CacheMatches(cache, host.Name, ipv4[0].ToString()))
-            throw new IOException($"NetBIOS and Windows must agree on a single IPv4 address for {host.Name}.");
+        if (ipv4.Length != 1)
+            throw new IOException($"Windows returned {ipv4.Length} distinct IPv4 addresses ({Describe(addresses)}). " +
+                $"NetBIOS cache returned {Describe(cached)}. Check for duplicate names or overlapping LAN and VPN records.");
+        string ip = ipv4[0].ToString();
+        if (cached.Length == 0) return ip;
+        if (cached.Any(a => a != ip))
+            throw new IOException($"Windows resolved {host.Name} to {ip}. NetBIOS cache returned {Describe(cached)}. " +
+                "Check for stale LMHOSTS entries or another device using this name.");
+        return null;
     }
 
-    internal static bool CacheMatches(string cache, string name, string expected)
+    internal static string[] CacheAddresses(string cache, string name)
     {
-        bool match = false;
+        HashSet<string> addresses = [];
         foreach (var line in cache.Split('\n'))
         {
             // Match only workstation/server records, irrespective of the localized type column.
-            var row = Regex.Match(line, @"^\s*(\S+?)\s*<(?:00|20)>\s+.*?\b((?:\d{1,3}\.){3}\d{1,3})\b");
+            var row = Regex.Match(line, @"^\s*(\S+?)\s*<(?:00|20)>(?!\s+GROUP\b)\s+.*?\b((?:\d{1,3}\.){3}\d{1,3})\b", RegexOptions.IgnoreCase);
             if (!row.Success || !name.Equals(row.Groups[1].Value, StringComparison.OrdinalIgnoreCase)) continue;
-            if (row.Groups[2].Value != expected) return false;
-            match = true;
+            addresses.Add(row.Groups[2].Value);
         }
-        return match;
+        return addresses.ToArray();
     }
 
-    private static bool TunnelUp(string name) =>
+    // <00> can also be a workgroup. Accept it only when explicitly marked UNIQUE.
+    private static IEnumerable<string> ComputerNames(string table) =>
+        Regex.Matches(table, @"^[ \t]*(\S+?)[ \t]*<(?:20>(?![ \t]+GROUP\b)[ \t]+\S+|00>[ \t]+UNIQUE\b)",
+                RegexOptions.Multiline | RegexOptions.IgnoreCase)
+            .Select(m => m.Groups[1].Value).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    internal static bool HasComputerName(string table, string name) =>
+        ComputerNames(table).Contains(name, StringComparer.OrdinalIgnoreCase);
+
+    private static string RemoteNames(string table) =>
+        ComputerNames(table).ToArray() is { Length: > 0 } names ? Describe(names) : "no computer names";
+
+    internal static bool TunnelUp(string name) =>
         NetworkInterface.GetAllNetworkInterfaces().Any(n =>
             n.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
             n.Description.StartsWith("WireGuard", StringComparison.OrdinalIgnoreCase) &&
@@ -120,6 +182,11 @@ internal static class Prerequisites
         {
             await process.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(10), token);
             return (process.ExitCode, await output);
+        }
+        catch (TimeoutException ex)
+        {
+            if (!process.HasExited) process.Kill();
+            throw new TimeoutException($"{command} {string.Join(" ", arguments)} timed out after 10 seconds.", ex);
         }
         catch
         {

@@ -1,6 +1,4 @@
 using System.IO.Pipes;
-using System.Net;
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -84,6 +82,7 @@ internal static class Program
     // Clients request a refresh. Only machine policy supplies names and addresses to the writer.
     private static async Task<string> RefreshAsync(string command, CancellationToken token)
     {
+        if (command == "STATUS") return "OK";
         var endpoints = SettingsStore.Read().Hosts.SelectMany(h => h.Endpoints)
             .Where(e => e.CheckNetBios && e.Addresses.Count > 0).ToArray();
         if (command == "PRUNE")
@@ -93,16 +92,7 @@ internal static class Program
         }
         var endpoint = endpoints.SingleOrDefault(e => command == $"CHECK {e.Name}")
             ?? throw new InvalidDataException("Unknown connection. Refresh machine settings.");
-        string? pin = await Lmhosts.FirstRespondingAsync(endpoint.Addresses, async ip =>
-        {
-            using var ping = new Ping();
-            try
-            {
-                var reply = await ping.SendPingAsync(IPAddress.Parse(ip), TimeSpan.FromSeconds(2), cancellationToken: token);
-                return reply.Status == IPStatus.Success;
-            }
-            catch (PingException) { return false; }
-        });
+        string? pin = await Lmhosts.SelectPinAsync(endpoint, token);
         await LmhostsFile.ApplyAsync(endpoints, endpoint.Name, pin);
         return pin ?? "OK";
     }
