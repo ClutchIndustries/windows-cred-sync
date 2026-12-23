@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?define SettingsPath="[InstallFolder]WindowsCredSync.exe" ?>
   <Product Id="*" Name="Clutch Cred Sync" Manufacturer="Clutch Industries"
            Language="1033" Version="$(var.Version)" UpgradeCode="2695C408-AEF7-44E8-A811-88EC73E14855">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>
@@ -20,13 +21,13 @@
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramMenuFolder">
-        <Directory Id="ClutchMenuFolder" Name="Clutch Industries">
+        <Directory Id="ClutchMenuFolder" Name="CLUTCH~1|Clutch Industries">
           <Component Id="MenuShortcut" Guid="4ECC9FB2-E8AC-40FD-A77D-A15625707C04" Win64="yes">
-            <Shortcut Id="StartMenu" Directory="ClutchMenuFolder" Name="Clutch Cred Sync"
-                      Target="[#AppExe]" WorkingDirectory="InstallFolder"/>
+            <CreateFolder/>
+            <Shortcut Id="StartMenu" Directory="ClutchMenuFolder" Name="CREDSYNC|Clutch Cred Sync"
+                      Target="$(var.SettingsPath)" Arguments="--setup" WorkingDirectory="InstallFolder"/>
             <RegistryValue Root="HKLM" Key="Software\Clutch Industries\Clutch Cred Sync"
                            Name="StartMenu" Type="integer" Value="1" KeyPath="yes"/>
-            <RemoveFolder Id="RemoveClutchMenu" On="uninstall"/>
           </Component>
         </Directory>
       </Directory>
@@ -55,7 +56,8 @@
       <ComponentRef Id="Resolver"/>
     </Feature>
 
-    <CustomAction Id="LaunchSettings" FileKey="AppExe" ExeCommand="--setup" Return="asyncNoWait"/>
+    <!-- Finish can run without a scheduled file action for AppExe. FileKey would raise MSI error 2753. -->
+    <CustomAction Id="LaunchSettings" Property="SettingsExe" ExeCommand="--setup" Return="asyncNoWait"/>
   </Product>
   <Fragment>
     <?include Setup.wxi ?>

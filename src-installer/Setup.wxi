@@ -30,7 +30,7 @@
 
     <Dialog Id="InstallDlg" Width="360" Height="190" Title="[ProductName] Setup">
       <Control Id="Install" Type="PushButton" X="196" Y="157" Width="70" Height="21" Default="yes" ElevationShield="yes" Text="&amp;Install">
-        <Publish Property="OpenOnFinish" Value="1" Order="1"/>
+        <Publish Property="SettingsExe" Value="$(var.SettingsPath)" Condition="InstallFolder" Order="1"/>
         <Publish Event="EndDialog" Value="Return" Order="2"/>
       </Control>
       <Control Id="Logo" Type="Icon" X="18" Y="16" Width="36" Height="36" IconSize="48" FixedSize="yes" Text="SetupIcon"/>
@@ -53,7 +53,7 @@
       <Control Id="Repair" Type="PushButton" X="18" Y="84" Width="76" Height="21" Default="yes" Text="&amp;Repair">
         <Publish Event="ReinstallMode" Value="amus" Order="1"/>
         <Publish Event="Reinstall" Value="ALL" Order="2"/>
-        <Publish Property="OpenOnFinish" Value="1" Order="3"/>
+        <Publish Property="SettingsExe" Value="$(var.SettingsPath)" Condition="InstallFolder" Order="3"/>
         <Publish Event="EndDialog" Value="Return" Order="4"/>
       </Control>
       <Control Id="Logo" Type="Icon" X="18" Y="16" Width="36" Height="36" IconSize="48" FixedSize="yes" Text="SetupIcon"/>
@@ -109,13 +109,13 @@
 
     <Dialog Id="ExitDialog" Width="360" Height="190" Title="[ProductName] Setup">
       <Control Id="Finish" Type="PushButton" X="274" Y="157" Width="68" Height="21" Default="yes" Cancel="yes" Text="&amp;Finish">
-        <Publish Event="DoAction" Value="LaunchSettings" Condition="OpenOnFinish" Order="1"/>
+        <Publish Event="DoAction" Value="LaunchSettings" Condition="SettingsExe" Order="1"/>
         <Publish Event="EndDialog" Value="Return" Order="2"/>
       </Control>
       <Control Id="Logo" Type="Icon" X="18" Y="16" Width="36" Height="36" IconSize="48" FixedSize="yes" Text="SetupIcon"/>
       <Control Id="Title" Type="Text" X="66" Y="22" Width="275" Height="24" Text="{\Heading}Setup complete"/>
       <Control Id="Ready" Type="Text" X="20" Y="70" Width="320" Height="48" Hidden="yes"
-               ShowCondition="OpenOnFinish" Text="[ProductName] is ready. Choose Finish to open settings."/>
+               ShowCondition="SettingsExe" Text="[ProductName] is ready. Choose Finish to open settings."/>
       <Control Id="Removed" Type="Text" X="20" Y="70" Width="320" Height="48" Hidden="yes"
                ShowCondition="REMOVE OR &amp;Main=2" Text="[ProductName] has been uninstalled."/>
       <Control Id="Rule" Type="Line" X="0" Y="146" Width="360" Height="0"/>
