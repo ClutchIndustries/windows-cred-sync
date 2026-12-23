@@ -162,7 +162,7 @@ internal static class Program
             CheckCurrent();
             if (test)
             {
-                check = check with { LastLive = previous };
+                check = check with { LastLive = previous, ManagedEntry = LmhostsFile.DescribeEntry(host.Name) };
                 // Test the current DHCP address even if the live pin has not refreshed yet.
                 if (check.Selected != previous?.Selected && check.Selected?.Method.Kind != MethodKind.NetBios)
                     check = check with { Selected = null, Reason = "Selection differs from live state. Wait for refresh." };

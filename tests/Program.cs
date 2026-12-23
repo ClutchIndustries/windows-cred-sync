@@ -41,6 +41,44 @@ Check(Restart([running], [5], []) == 5, "Access denial was ignored");
 Check(Restart([stopping, stopped, starting, new() { State = ServiceState.Stopped, ExitCode = 1064 }], [], [0]) == 1064,
     "Startup failure was lost");
 
+// Simulate a Windows call that ignores cancellation and returns after the UI has stopped waiting.
+var blocked = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+var discovered = new Host { Name = "OFFICE" };
+var attempt = new ConnectionAttempt
+{
+    Stage = "testing folder access for drive Z:",
+    Check = new(new(discovered.Methods.Single(), new("10.0.0.3", "LAN")), [], DateTimeOffset.Now),
+    Verified = true,
+    Smb = "Passed"
+};
+attempt.Folders.Enqueue(new("X", null, 12));
+try
+{
+    await attempt.RunAsync(_ => blocked.Task, default, TimeSpan.FromMilliseconds(100))
+        .WaitAsync(TimeSpan.FromSeconds(3));
+    throw new Exception("A stalled drive check succeeded");
+}
+catch (TimeoutException ex)
+{
+    var timedOut = attempt.FailedTest(discovered, ex);
+    Check(!blocked.Task.IsCompleted && timedOut.Error!.Contains(attempt.Stage) && !timedOut.Passed &&
+        timedOut.FailedOperation == attempt.Stage && timedOut.Folders is [{ Drive: "X", ElapsedMs: 12 }] &&
+        timedOut.Verified && timedOut.Check?.Selected?.Destination.Ip == "10.0.0.3" && timedOut.Smb == "Passed",
+        "A blocked folder check lost the timeout or earlier successful results");
+}
+using (var cancelTest = new CancellationTokenSource())
+{
+    var pending = new ConnectionAttempt().RunAsync(_ => blocked.Task, cancelTest.Token);
+    cancelTest.Cancel();
+    try
+    {
+        await pending.WaitAsync(TimeSpan.FromSeconds(3));
+        throw new Exception("A canceled connection test succeeded");
+    }
+    catch (OperationCanceledException) { }
+}
+blocked.SetResult(true);
+
 var defaults = new Host();
 Check(defaults.UseLmhosts && defaults.Methods.Single() is { Kind: MethodKind.NetBios, Label: "Local NetBIOS Resolution" },
     "New hosts should pin local NetBIOS names");
@@ -88,6 +126,11 @@ async Task Transition(MethodKind? expected, params MethodKind[] online)
 await Transition(MethodKind.NetBios, MethodKind.NetBios);
 var oldRevision = host.Revision;
 var oldPin = LmhostsFile.Edit("", [host], host.Name, "10.0.0.3");
+var otherEntries = "10.0.0.5 OFFICE # manual\r\n10.0.0.6\tOTHER\t#PRE # WindowsCredSync\r\n";
+Check(LmhostsFile.ManagedEntry(otherEntries + oldPin, "office") == "10.0.0.3" &&
+    LmhostsFile.ManagedEntry(otherEntries, "OFFICE") == "Absent" &&
+    LmhostsFile.ManagedEntry(oldPin + oldPin, host.Name) == "Multiple managed entries",
+    "LMHOSTS report included another entry or missed a duplicate");
 var renewed = await Selector.ChooseAsync(host, active, (method, _) =>
     Task.FromResult(new Destination("10.0.0.4", "NetBios")), false, default);
 var current = renewed.Selected!;
@@ -121,13 +164,22 @@ var reportHost = savedPolicy.Hosts.Single();
 reportHost.Credential = new() { Smb = true, Generic = true, GenericTarget = "Private target" };
 reportHost.Shares.Add(new() { Drive = "Z", Path = "Data" });
 var live = new CheckResult(diagnostic.Selected, [], DateTimeOffset.Now, "Still available");
-var probe = JsonSerializer.Deserialize<CheckResult>(JsonSerializer.Serialize(diagnostic with { LastLive = live }))!;
+var probe = JsonSerializer.Deserialize<CheckResult>(JsonSerializer.Serialize(diagnostic with
+    { LastLive = live, ManagedEntry = "10.0.0.1" }))!;
 var report = new ConnectionDiagnostics("v1.2.3") { Settings = savedPolicy };
 var failed = new Host { Name = "OTHER", Methods = [.. reportHost.Methods] };
 savedPolicy.Hosts.Add(failed);
 savedPolicy.Hosts.Add(new() { Name = "PENDING" });
 report.Results.Add(failed, new(failed, probe, Error: "Route changed"));
-report.Results.Add(reportHost, new(reportHost, probe, true, "Passed", [new("Z", "Access denied")]));
+var mapping = new DriveReport("Z", @"\\OFFICE\Data", "10.0.0.1", DateTimeOffset.Now)
+    { Mapping = "Disconnected", Profile = "Configured path" };
+report.Results.Add(reportHost, new(reportHost, probe, true, "Passed", [new("Z", "Access denied", 10, 5)])
+{
+    Drives = [mapping.Snapshot("WNetAddConnection2", "Failed", new System.ComponentModel.Win32Exception(67))],
+    Port = new("10.0.0.1", "Connected", 30),
+    SavedSmb = "Saved",
+    SignInMs = 120
+});
 var output = report.Format("Canceled");
 var fields = output.Split(Environment.NewLine).Select(line => line.Trim()).ToArray();
 bool Field(string label, string value) =>
@@ -137,6 +189,10 @@ Check(Field("Run status", "Canceled") && Field("Hosts failed", "2") && Field("Ho
     Field("Verification error", "Route changed") && Field("Selection reason", "Still available") &&
     Field("Outcome", "Blocked by machine discovery settings") && Field("IPv4 address", "10.0.0.1") && Field("Route", "test") &&
     Field("Drive", "Z:") && Field("Path", @"\\OFFICE\Data") && Field("Error", "Access denied") &&
+    Field("Operation", "WNetAddConnection2") && Field("Windows error", "67") && Field("SMB sign-in", "Passed") &&
+    Field("Prior mapping", "Disconnected") && Field("Saved profile", "Configured path") &&
+    Field("LMHOSTS file entry", "10.0.0.1") && Field("TCP port", "445") && Field("Connection", "Connected") &&
+    Field("Sign-in target", @"\\OFFICE\IPC$") && Field("Windows error", "5") && Field("Sign-in time (ms)", "120") &&
     !output.Contains("Private target"), "Diagnostic report lost fields, order or privacy");
 
 policy.AllowNetBiosDiscovery = true;

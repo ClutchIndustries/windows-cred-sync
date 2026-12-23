@@ -80,10 +80,9 @@ internal static class WindowsNetwork
             new(failed, $"Windows Credential Manager could not save {string.Join(Environment.NewLine, failures)}.");
     }
 
-    internal static List<FolderTest> TestFolders(
-        Host host, string name, UserCredential saved, CancellationToken token)
+    internal static void TestFolders(
+        Host host, string name, UserCredential saved, ConnectionAttempt attempt, CancellationToken token)
     {
-        List<FolderTest> folders = [];
         // Isolate the test from the desktop's existing connections. Creating a token
         // does not validate the password. Only the remote operation can do that.
         var account = saved.ForServer(host.Name);
@@ -94,6 +93,7 @@ internal static class WindowsNetwork
         {
             token.ThrowIfCancellationRequested();
             const int newCredentials = 9, winnt50 = 3;
+            attempt.Stage = "creating the SMB test session (LogonUser)";
             if (!LogonUserW(user, domain, password, newCredentials, winnt50, out var identity))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             using (identity)
@@ -102,29 +102,44 @@ internal static class WindowsNetwork
                     // A temporary session also tests sign-ins that have no drive letters.
                     var resource = new NetworkResource { RemoteName = $@"\\{name}\IPC$" };
                     const int temporary = 4;
+                    token.ThrowIfCancellationRequested();
+                    attempt.Stage = "connecting to IPC$ (WNetAddConnection2)";
+                    long signIn = attempt.ElapsedMs;
                     int status = WNetAddConnection2W(ref resource, password, account.Username, temporary);
-                    if (status != 0) throw new Win32Exception(status);
+                    attempt.SignInMs = attempt.ElapsedMs - signIn;
+                    if (status != 0)
+                    {
+                        attempt.Smb = "Failed";
+                        throw new Win32Exception(status);
+                    }
+                    attempt.Smb = "Passed";
                     try
                     {
                         foreach (var share in host.Shares)
                         {
                             token.ThrowIfCancellationRequested();
+                            attempt.Stage = $"testing folder access for drive {share.Drive}:";
                             string path = share.Remote(name);
+                            long start = attempt.ElapsedMs;
                             try
                             {
                                 CheckFolder(path);
-                                folders.Add(new(share.Drive, null));
+                                attempt.Folders.Enqueue(new(share.Drive, null, attempt.ElapsedMs - start));
                             }
                             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                             {
-                                folders.Add(new(share.Drive, ex.Message));
+                                int? code = (ex.HResult >> 16 & 0xffff) == 0x8007 ? ex.HResult & 0xffff : null;
+                                attempt.Folders.Enqueue(new(share.Drive, ex.Message, attempt.ElapsedMs - start, code));
                             }
                         }
                     }
-                    finally { WNetCancelConnection2W(resource.RemoteName, 0, false); }
+                    finally
+                    {
+                        attempt.Stage = "closing the SMB test session (WNetCancelConnection2)";
+                        WNetCancelConnection2W(resource.RemoteName, 0, false);
+                    }
                 });
         });
-        return folders;
     }
 
     // A connected drive can still be stale. Opening the folder also works for empty shares.
@@ -135,7 +150,7 @@ internal static class WindowsNetwork
     }
 
     public static async Task EnsureMappedAsync(Host host, Selection selected, Share share, UserCredential login,
-        CancellationToken token)
+        ConnectionAttempt attempt, CancellationToken token)
     {
         string drive = share.Drive + ":";
         string root = drive + @"\";
@@ -144,15 +159,26 @@ internal static class WindowsNetwork
             path.TrimEnd('\\').Equals(share.Remote(name), StringComparison.OrdinalIgnoreCase));
         var current = new StringBuilder(32768);
         int length = current.Capacity;
+        attempt.Stage = $"reading the mapping for {drive} (WNetGetConnection)";
         int result = WNetGetConnectionW(drive, current, ref length);
         const int unavailable = 1201, notConnected = 2250;
         if (result is not (0 or unavailable or notConnected))
             throw new Win32Exception(result);
+        token.ThrowIfCancellationRequested();
+        // Report conflicts without revealing an unrelated mapping's UNC path.
+        string Describe(string path) => path.TrimEnd('\\').Equals(remote, StringComparison.OrdinalIgnoreCase)
+            ? "Configured path" : Matches(path) ? "Configured alias" : "Different path";
+        attempt.Drive = attempt.Drive! with
+        {
+            Mapping = result switch { unavailable => "Disconnected", notConnected => "None", _ => Describe(current.ToString()) }
+        };
 
+        attempt.Stage = $"reading the saved drive profile for {drive}";
         using var profile = Registry.CurrentUser.OpenSubKey(@"Network\" + share.Drive);
         var remembered = profile?.GetValue("RemotePath") as string;
+        attempt.Drive = attempt.Drive with { Profile = remembered == null ? "None" : Describe(remembered) };
         if (remembered != null && !Matches(remembered))
-            throw new IOException($"{drive} is reserved for {remembered}. Choose another letter.");
+            throw new IOException($"{drive} is reserved for another path. Choose another letter.");
         if (result != notConnected)
         {
             var existing = result == 0 ? current.ToString() : remembered;
@@ -164,8 +190,10 @@ internal static class WindowsNetwork
                 {
                     // Keep a healthy legacy alias only when it still reaches the verified destination.
                     var name = host.Names.First(n => existing.TrimEnd('\\').Equals(share.Remote(n), StringComparison.OrdinalIgnoreCase));
+                    attempt.Stage = $"verifying the existing destination for {drive}";
                     await Routes.VerifyDestinationAsync(host, selected, token, alias: name);
                     token.ThrowIfCancellationRequested();
+                    attempt.Stage = $"opening the mapped folder on {drive}";
                     CheckFolder(root);
                     return;
                 }
@@ -177,6 +205,7 @@ internal static class WindowsNetwork
             }
         }
 
+        attempt.Stage = $"verifying the destination for {drive}";
         await Routes.VerifyDestinationAsync(host, selected, token);
         WithPassword(login, (password, _) =>
         {
@@ -184,6 +213,7 @@ internal static class WindowsNetwork
             if (result == 0)
             {
                 // Preserve any existing profile and refuse to interrupt open files.
+                attempt.Stage = $"disconnecting {drive} (WNetCancelConnection2)";
                 int cancel = WNetCancelConnection2W(drive, 0, false);
                 if (cancel != 0 && cancel != notConnected)
                     throw new Win32Exception(cancel);
@@ -191,6 +221,7 @@ internal static class WindowsNetwork
             var resource = new NetworkResource { Type = 1, LocalName = drive, RemoteName = remote };
             token.ThrowIfCancellationRequested();
             const int temporary = 4, updateProfile = 1;
+            attempt.Stage = $"connecting {drive} (WNetAddConnection2)";
             int status = WNetAddConnection2W(ref resource, password, login.Username,
                 remembered == null ? temporary : updateProfile);
             if (status != 0) throw new Win32Exception(status);
@@ -199,6 +230,8 @@ internal static class WindowsNetwork
         // Explorer may already show a disconnected drive. Refresh its cached status too.
         const int SHCNE_DRIVEADD = 0x100, SHCNE_UPDATEITEM = 0x2000;
         const uint SHCNF_PATHW = 0x5, SHCNF_FLUSHNOWAIT = 0x3000;
+        token.ThrowIfCancellationRequested();
+        attempt.Stage = $"refreshing {drive} in Explorer (SHChangeNotify)";
         SHChangeNotify(SHCNE_DRIVEADD, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, root, 0);
         if (result != notConnected || remembered != null)
             SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, root, 0);

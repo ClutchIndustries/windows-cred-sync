@@ -55,7 +55,7 @@ internal record Selection(ConnectionMethod Method, Destination Destination);
 
 internal record MethodCheck(int Priority, string Outcome, Destination? Destination = null, string? Error = null);
 internal record CheckResult(Selection? Selected, string[] Details, DateTimeOffset Checked, string Reason = "",
-    MethodCheck[]? Attempts = null, CheckResult? LastLive = null);
+    MethodCheck[]? Attempts = null, CheckResult? LastLive = null, string? ManagedEntry = null);
 
 internal static class Selector
 {

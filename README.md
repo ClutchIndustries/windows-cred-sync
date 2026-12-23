@@ -41,6 +41,10 @@ Keep the tray app running for automatic checks on network changes and resume. Op
 
 Open **Testing** and choose **Test connections** to check enabled methods without starting tunnels or changing name entries, drives or settings. When the result matches the live selection, Sync tries the saved SMB sign-in once in a separate session and checks each folder. After a rejected login, change the sign-in or test again to resume automatic attempts.
 
+For a drive issue, reproduce it on **Status**, then run **Test connections** without quitting the tray app. Compare **Desktop drive mapping** with the separate SMB session. Windows can finish a drive operation after the check times out. If the report shows an operation in progress, run the test again once Windows returns to capture its error.
+
+For SMB hosts using Local NetBIOS Resolution, Testing checks TCP port 445 on the discovered IPv4 address without signing in. This check does not affect selection. Windows still uses the named share for SMB. A reachable port alone cannot confirm share access.
+
 Review host names, addresses, paths and errors before sharing. **Copy report** copies the displayed report to the clipboard. **Export report** saves the same text as a UTF-8 file.
 
 ## Storage and maintenance

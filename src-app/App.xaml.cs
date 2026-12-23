@@ -27,6 +27,7 @@ public partial class App : Application
     private DateTime _modified;
     private readonly DispatcherTimer _settingsTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private TaskCompletionSource _networkChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Dictionary<string, HostResult> _results = new();
 
     protected override void OnStartup(StartupEventArgs e)
@@ -99,11 +100,16 @@ public partial class App : Application
         NetworkChange.NetworkAddressChanged += AddressChanged;
         NetworkChange.NetworkAvailabilityChanged += AvailabilityChanged;
         SystemEvents.PowerModeChanged += PowerChanged;
-        _debounce.Tick += (_, _) => Refresh();
+        _debounce.Tick += (_, _) =>
+        {
+            _debounce.Stop();
+            _networkChanged.TrySetResult();
+            _networkChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        };
         _modified = SettingsStore.Modified;
         _settingsTimer.Tick += (_, _) =>
         {
-            if (SettingsStore.Modified != _modified) Changed();
+            if (SettingsStore.Modified != _modified) Refresh();
         };
         _settingsTimer.Start();
         Updates.Changed += () => _window?.ShowUpdate();
@@ -182,9 +188,7 @@ public partial class App : Application
     private void Changed() => Dispatcher.BeginInvoke(() =>
     {
         if (_stop.IsCancellationRequested) return;
-        _checks?.Cancel();
-        _debounce.Stop();
-        _debounce.Start();
+        if (!_debounce.IsEnabled) _debounce.Start();
     });
 
     private async void Apply(bool initial = false)
@@ -202,8 +206,8 @@ public partial class App : Application
                     new LoginWindow(host, credentials) { Owner = _window }.ShowDialog();
 
             Update(State.Working, "Updating your saved sign-ins…");
-            await Task.WhenAll(settings.Hosts.Select(host => Task.Run(() =>
-                Sync.For(host).RefreshAsync(host, credentials, _stop.Token))));
+            await Task.WhenAll(settings.Hosts.Select(host =>
+                Sync.For(host).RefreshAsync(host, credentials, _stop.Token)));
             Update(State.Idle, "Sign-ins updated");
             Refresh();
             if (initial && settings.Hosts.Count == 0) OpenSettings();
@@ -247,7 +251,8 @@ public partial class App : Application
             Update(State.Idle, "Checking connections…");
             if (settings.Hosts.Count == 0)
             {
-                await LmhostsClient.SendAsync("PRUNE", token);
+                var attempt = new ConnectionAttempt { Stage = "removing unused LMHOSTS entries" };
+                await attempt.RunAsync(t => LmhostsClient.SendAsync("PRUNE", t), token);
                 if (!token.IsCancellationRequested) Update(State.Idle, "Ask your administrator to set up connections for this computer.");
                 return;
             }
@@ -260,14 +265,23 @@ public partial class App : Application
     private async Task MonitorAsync(Host host, int count, CancellationToken token)
     {
         int retry = 3;
+        var progress = new Progress<CheckResult>(check =>
+        {
+            if (token.IsCancellationRequested || _results.ContainsKey(host.Name)) return;
+            _results[host.Name] = new(check, false, [], CheckingDrives: true);
+            if (count == 1) Update(State.Idle, $"{host.Name} found. Checking network drives…");
+            else UpdateWindow();
+        });
         try
         {
             while (true)
             {
+                // A network notification wakes the next poll without resetting this attempt's deadline.
+                var changed = _networkChanged.Task;
                 HostResult result;
                 try
                 {
-                    result = await Task.Run(() => Sync.For(host).CheckAsync(host, UserCredentials.Read(), token), token);
+                    result = await Sync.For(host).CheckAsync(host, progress, token);
                 }
                 catch (Exception ex) when (!token.IsCancellationRequested)
                 {
@@ -275,13 +289,14 @@ public partial class App : Application
                 }
                 token.ThrowIfCancellationRequested();
                 _results[host.Name] = result;
-                bool failed = _results.Values.Any(r => !r.Success);
+                bool failed = _results.Values.Any(r => !r.Success && !r.CheckingDrives);
                 int ready = _results.Values.Count(r => r.Success);
                 string summary = $"{ready} of {count} hosts ready";
                 if (count == 1) summary = failed ? "Connection needs attention" : "Connection ready";
                 Update(failed ? State.Error : ready == count ? State.Ready : State.Idle, summary, quiet: true);
                 if (result.Available) retry = 3;
-                await Task.Delay(TimeSpan.FromSeconds(result.Available ? 15 : retry), token);
+                await Task.WhenAny(changed, Task.Delay(TimeSpan.FromSeconds(result.Available ? 15 : retry), token));
+                token.ThrowIfCancellationRequested();
                 if (!result.Available) retry = Math.Min(60, retry * 2);
             }
         }

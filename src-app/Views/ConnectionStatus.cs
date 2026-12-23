@@ -9,11 +9,12 @@ internal sealed record ConnectionStatus(Host Host, HostResult? Result, bool HasS
     public string State => Result switch
     {
         null => "Checking",
+        { CheckingDrives: true } => "Checking drives",
         { Available: false } => "Unavailable",
         { Success: false } => "Needs attention",
         _ => "Ready"
     };
-    public bool Failed => Result is { Success: false };
+    public bool Failed => Result is { Success: false, CheckingDrives: false };
     public bool Ready => Result is { Success: true };
     public string Method => Selected == null
         ? Result == null ? "Checking configured methods…" : "No active method. Sync will retry automatically."

@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../src-app/Shared/*.cs"/>
     <Compile Include="../src-app/Services/ConnectionDiagnostics.cs"/>
+    <Compile Include="../src-app/Services/ConnectionAttempt.cs"/>
     <Compile Include="../src-app/Services/ServiceRestart.cs"/>
     <Compile Include="../src-service/LmhostsFile.cs"/>
     <Compile Include="../src-service/Probes.cs"/>

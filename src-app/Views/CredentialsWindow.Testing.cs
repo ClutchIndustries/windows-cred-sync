@@ -38,7 +38,8 @@ public partial class CredentialsWindow
             var credentials = UserCredentials.Read();
             await Task.WhenAll(hosts.Select(async host =>
             {
-                var result = await Task.Run(() => Sync.For(host).TestAsync(host, credentials, run.Token), run.Token);
+                var result = await Sync.For(host).TestAsync(host, credentials, run.Token);
+                run.Token.ThrowIfCancellationRequested();
                 report.Results.Add(result.Host, result);
                 TestStatus.Text = $"Checked {report.Results.Count} of {hosts.Count} hosts";
             }));

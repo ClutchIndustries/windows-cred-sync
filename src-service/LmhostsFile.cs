@@ -8,10 +8,44 @@ internal static class LmhostsFile
 {
     private static readonly SemaphoreSlim Writer = new(1);
     private static readonly string FileName = Path.Combine(Environment.SystemDirectory, "drivers", "etc", "lmhosts");
+    private const string Marker = "#PRE # WindowsCredSync";
+
+    private static string Read()
+    {
+        var file = new FileInfo(FileName);
+        if (file.LinkTarget != null || file.Exists && file.Length > 4 * 1024 * 1024)
+            throw new InvalidDataException("Cannot manage a linked or oversized LMHOSTS file.");
+        // Latin-1 round-trips every byte of existing comments and entries.
+        return file.Exists ? Encoding.Latin1.GetString(File.ReadAllBytes(FileName)) : "";
+    }
+
+    internal static string DescribeEntry(string name)
+    {
+        try { return ManagedEntry(Read(), name); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return "Could not read managed entry";
+        }
+    }
+
+    internal static string ManagedEntry(string contents, string name)
+    {
+        // Report only this host's own managed entry, never manual lines or other hosts.
+        string? entry = null;
+        string suffix = $"\t{name}\t{Marker}";
+        foreach (var line in contents.AsSpan().EnumerateLines())
+        {
+            int tab = line.IndexOf('\t');
+            if (tab < 1 || !line[tab..].TrimEnd().Equals(suffix, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (entry != null) return "Multiple managed entries";
+            entry = line[..tab].ToString();
+        }
+        return entry == null ? "Absent" : Lmhosts.IsAddress(entry) ? entry : "Invalid address";
+    }
 
     internal static string Edit(string original, Host[] approved, string? name = null, string? ip = null)
     {
-        const string marker = "#PRE # WindowsCredSync";
         bool Allowed(string host, string address) => approved.Any(h =>
             h.UseLmhosts && h.Name.Equals(host, StringComparison.OrdinalIgnoreCase) &&
             h.Methods.Any(m => h.Allows(m) && (m.Ip == "" ? m.Allowed.Length == 0 || m.Allowed.Contains(address) : m.Ip == address)));
@@ -28,7 +62,7 @@ internal static class LmhostsFile
             if (columns.Length >= 2)
             {
                 bool same = columns[1].Equals(name, StringComparison.OrdinalIgnoreCase);
-                if (columns.Length == 2 && line.TrimEnd() == $"{columns[0]}\t{columns[1]}\t{marker}")
+                if (columns.Length == 2 && line.TrimEnd() == $"{columns[0]}\t{columns[1]}\t{Marker}")
                 {
                     if (!Allowed(columns[1], columns[0])) continue;
                     if (same)
@@ -45,7 +79,7 @@ internal static class LmhostsFile
         if (name != null && ip != null && !unchanged)
         {
             if (output.Length > 0 && output[^1] != '\n') output.Append("\r\n");
-            output.Append($"{ip}\t{name}\t{marker}\r\n");
+            output.Append($"{ip}\t{name}\t{Marker}\r\n");
         }
         return output.ToString();
     }
@@ -59,11 +93,7 @@ internal static class LmhostsFile
             Host[] approved = clear ? [] : SettingsStore.Read().Hosts.ToArray();
             if (host != null && !approved.Any(h => h.Name == host.Name && h.Revision == host.Revision))
                 throw new InvalidDataException("Machine settings changed during selection.");
-            var file = new FileInfo(FileName);
-            if (file.LinkTarget != null || file.Exists && file.Length > 4 * 1024 * 1024)
-                throw new InvalidDataException("Cannot manage a linked or oversized LMHOSTS file.");
-            // Latin-1 round-trips every byte of existing comments and entries.
-            string before = file.Exists ? Encoding.Latin1.GetString(File.ReadAllBytes(FileName)) : "";
+            string before = Read();
             string after = Edit(before, approved, host?.Name, host?.UseLmhosts == true ? selected?.Destination.Ip : null);
             if (before == after) return;
             token.ThrowIfCancellationRequested();
