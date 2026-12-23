@@ -6,9 +6,9 @@ Your team opens project files on `S:` at the office. At home, the same server mi
 
 **[Download for Windows 11 x64](https://github.com/ClutchIndustries/windows-cred-sync/releases)** · [Installation and usage](INSTALL.md) · [Troubleshooting](INSTALL.md#troubleshooting)
 
-![Clutch Cred Sync showing FILES01 ready over Wi-Fi with the Projects share connected as drive S](docs/images/status.png)
+<img src="docs/images/status.png" width="772" alt="Clutch Cred Sync showing FILES01 ready over Wi-Fi with the Projects share connected as drive S">
 
-*The Status tab shows which connection Windows is using and which drives are ready. Server details in the screenshots are examples.*
+*The Status tab shows which connection Windows is using and which drives are ready. The illustrations use example server details.*
 
 ## Configure once for everyone on the computer
 

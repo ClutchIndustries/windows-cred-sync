@@ -19,7 +19,7 @@ If you're upgrading an existing installation, follow [Update or remove the app](
 3. Enable **Manage LMHOSTS** to map that name to the selected IPv4 address. This requires a short NetBIOS name of up to 15 characters with no dots. Leave it off if you manage name resolution separately.
 4. Choose a [connection method](#choose-a-connection-method). Use **+ Add method** for alternatives and **Up** or **Down** to set their priority.
 
-![Connections settings for FILES01 with LMHOSTS management and Local NetBIOS Resolution enabled](docs/images/connections.png)
+<img src="docs/images/connections.png" width="708" alt="Connections settings for FILES01 with LMHOSTS management and Local NetBIOS Resolution enabled">
 
 When disconnected, the app tries enabled methods from top to bottom. By default it keeps the current method until it fails. Enable **Switch immediately** to return to a higher priority method as soon as it becomes available.
 
@@ -46,7 +46,7 @@ To block local discovery machine-wide, clear **Allow local NetBIOS discovery for
 2. To map the example drive, enable **Shared folders (SMB)**. Under **Network drives**, choose **+ Drive**, select `S`, and enter `Projects`. Use a path relative to the server, such as `Projects\Reports` for a subfolder.
 3. Choose **Save for all users**.
 
-![SMB enabled with the Projects share assigned to drive S in Admin settings](docs/images/drives.png)
+<img src="docs/images/drives.png" width="708" alt="SMB enabled with the Projects share assigned to drive S in Admin settings">
 
 ## Sign in and connect
 
