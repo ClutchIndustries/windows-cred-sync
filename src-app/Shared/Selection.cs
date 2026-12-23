@@ -105,6 +105,8 @@ internal static class Selector
         string reason = selected == null ? "No eligible method" :
             selected == active ? "Still available" :
             active == null ? "First available method" :
+            selected.Method.Kind == MethodKind.NetBios && selected.Method == active.Method &&
+                selected.Destination.Ip != active.Destination.Ip ? "NetBIOS address changed" :
             !host.PreferPriority && host.Methods.Contains(active.Method) ? "Previous path failed" :
             $"Priority selection after {active.Method.Label}";
         return new(selected, details.ToArray(), DateTimeOffset.Now, reason, attempts?.ToArray());

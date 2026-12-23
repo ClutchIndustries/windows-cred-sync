@@ -62,17 +62,17 @@ internal static class Routes
         return MemoryMarshal.Cast<byte, Row>(buffer.AsSpan(4))[..BitConverter.ToInt32(buffer)].ToArray();
     }
 
-    internal static async Task VerifyNameAsync(Host host, Selection selected, CancellationToken token,
+    internal static async Task VerifyDestinationAsync(Host host, Selection selected, CancellationToken token,
         bool afterWrite = false, string? alias = null)
     {
         string name = alias ?? host.Name;
-        var expected = selected.Destination.Addresses.ToHashSet();
+        var expected = selected.Method.Kind == MethodKind.NetBios ? null : selected.Destination.Addresses.ToHashSet();
         for (int attempt = 0; ; attempt++)
         {
             try
             {
-                var addresses = await NameLookup.ResolveAsync(host, name, token);
-                if (expected.SetEquals(addresses.Select(ip => ip.ToString())))
+                var addresses = await DestinationAddressesAsync(host, selected, name, token);
+                if (expected == null || expected.SetEquals(addresses.Select(ip => ip.ToString())))
                 {
                     if (addresses.Any(ip => Verify(selected.Method, ip) != selected.Destination.Route))
                         throw new IOException($"Route to {name} changed during verification.");
@@ -85,6 +85,20 @@ internal static class Routes
             // Allow time for the NetBIOS cache reload to become visible.
             await Task.Delay(200 << attempt, token);
         }
+    }
+
+    internal static Task<IPAddress[]> DestinationAddressesAsync(Host host, Selection selected,
+        string name, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (selected.Method.Kind != MethodKind.NetBios)
+            return NameLookup.ResolveAsync(host, name, token);
+
+        // The broadcast reply supplies the pin. Windows may still have the previous DHCP address.
+        if (!name.Equals(host.Name, StringComparison.OrdinalIgnoreCase) &&
+            !name.Equals(selected.Method.Lookup(host.Name), StringComparison.OrdinalIgnoreCase))
+            throw new IOException($"{name} is not the selected NetBIOS name for {host.Name}.");
+        return Task.FromResult<IPAddress[]>([IPAddress.Parse(selected.Destination.Ip)]);
     }
 
     [DllImport("iphlpapi.dll")]

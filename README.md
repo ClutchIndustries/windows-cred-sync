@@ -17,7 +17,7 @@ Clutch Cred Sync keeps a stable computer name for applications and mapped drives
 | Cloudflare WARP | Windows routes the destination through the connected [CloudflareWARP adapter](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/device-ips/). Configure private routing in Cloudflare. |
 | WireGuard | Windows routes the destination through the named WireGuard adapter. Optionally allow the machine service to start the [installed tunnel service](https://github.com/WireGuard/wireguard-windows/blob/master/docs/enterprise.md). |
 | Direct IP | A device answers ICMP ping at the configured address. |
-| Local NetBIOS Resolution | A local UDP 137 broadcast asks for the [computer and file-server names](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-brws/0c773bdd-78e2-4d8b-8b3d-b7506849847b) independently of the LMHOSTS pin. Group names and conflicting replies are rejected. |
+| Local NetBIOS Resolution | Each check uses a fresh UDP 137 broadcast for the [computer and file-server names](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-brws/0c773bdd-78e2-4d8b-8b3d-b7506849847b). Sync updates the LMHOSTS pin from the reply without consulting Windows name resolution. Group names and conflicting replies are rejected. |
 
 Enter a tunnel's destination IP or leave it blank for name lookup. An alternative name can supply the lookup and credential target while drives use the primary name. Optional address restrictions apply to every answer. Windows must route traffic unambiguously. Changing a name entry cannot select a different interface for the same IP.
 

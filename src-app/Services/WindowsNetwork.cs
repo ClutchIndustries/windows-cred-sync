@@ -164,7 +164,7 @@ internal static class WindowsNetwork
                 {
                     // Keep a healthy legacy alias only when it still reaches the verified destination.
                     var name = host.Names.First(n => existing.TrimEnd('\\').Equals(share.Remote(n), StringComparison.OrdinalIgnoreCase));
-                    await Routes.VerifyNameAsync(host, selected, token, alias: name);
+                    await Routes.VerifyDestinationAsync(host, selected, token, alias: name);
                     token.ThrowIfCancellationRequested();
                     CheckFolder(root);
                     return;
@@ -177,7 +177,7 @@ internal static class WindowsNetwork
             }
         }
 
-        await Routes.VerifyNameAsync(host, selected, token);
+        await Routes.VerifyDestinationAsync(host, selected, token);
         WithPassword(login, (password, _) =>
         {
             token.ThrowIfCancellationRequested();

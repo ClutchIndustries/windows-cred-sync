@@ -65,7 +65,8 @@ internal sealed class ConnectionDiagnostics(string version)
                 Field("Checked", check.Checked.ToString("yyyy-MM-dd HH:mm:ss zzz"));
                 Field("Selected method", check.Selected?.Method.Label ?? "None");
                 Field("Selection reason", check.Reason);
-                Field("Name and route", result.Verified ? "Verified" : check.Selected == null ? "Not tested" : "Failed");
+                Field(check.Selected?.Method.Kind == MethodKind.NetBios ? "NetBIOS and route" : "Name and route",
+                    result.Verified ? "Verified" : check.Selected == null ? "Not tested" : "Failed");
                 if (check.LastLive is { } live)
                 {
                     text.AppendLine().AppendLine("  Last live check");

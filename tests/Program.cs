@@ -88,6 +88,17 @@ async Task Transition(MethodKind? expected, params MethodKind[] online)
 await Transition(MethodKind.NetBios, MethodKind.NetBios);
 var oldRevision = host.Revision;
 var oldPin = LmhostsFile.Edit("", [host], host.Name, "10.0.0.3");
+var renewed = await Selector.ChooseAsync(host, active, (method, _) =>
+    Task.FromResult(new Destination("10.0.0.4", "NetBios")), false, default);
+var current = renewed.Selected!;
+Check(current.Method.Kind == MethodKind.NetBios && renewed.Reason == "NetBIOS address changed" &&
+    LmhostsFile.Edit(oldPin, [host], host.Name, current.Destination.Ip) == "10.0.0.4\tOFFICE\t#PRE # WindowsCredSync\r\n",
+    "A new NetBIOS reply must replace the old DHCP pin");
+var addresses = await Routes.DestinationAddressesAsync(host, current, host.Name, default);
+Check(addresses.Single().Equals(IPAddress.Parse("10.0.0.4")), "Verification did not use the direct NetBIOS reply");
+var restricted = current with { Method = current.Method with { Alias = "OFFICE2", AllowedIps = "10.0.0.4" } };
+Check((await Routes.DestinationAddressesAsync(host, restricted, "OFFICE2", default)).SequenceEqual(addresses),
+    "A restricted NetBIOS alias must use the same direct reply");
 var policy = new Settings { Hosts = [host], AllowNetBiosDiscovery = false };
 policy.Validate();
 Check(host.Revision != oldRevision && host.Methods[0].Enabled, "Machine policy must override, not erase, host preferences");

@@ -43,9 +43,11 @@ internal sealed class Sync
         {
             check = await LmhostsClient.CheckAsync(host, true, token);
             if (check.Selected == null) return new(host, check);
-            await Routes.VerifyNameAsync(host, check.Selected, token);
+            await Routes.VerifyDestinationAsync(host, check.Selected, token);
             verified = true;
             if (!host.Credential.Smb) return new(host, check, verified, "Not configured");
+            if (check.Selected != check.LastLive?.Selected)
+                return new(host, check, verified, "Not tested. Refresh connections before testing sign-in.");
             string key = host.CredentialKey;
             if (credentials.Get(key) is not { } saved)
                 return new(host, check, verified, credentials.Decided(key) ? "Skipped by user" : "No saved credential");
@@ -81,7 +83,7 @@ internal sealed class Sync
             bool success = lines.Count == 0;
             HostResult Report() => new(check, success && check.Selected != null, lines.ToArray());
             if (check.Selected == null) return Report();
-            await Routes.VerifyNameAsync(host, check.Selected, token);
+            await Routes.VerifyDestinationAsync(host, check.Selected, token);
             if (!host.Credential.Smb || host.Shares.Count == 0) return Report();
             if (failure?.Uses.HasFlag(CredentialUse.SMB) == true)
             {

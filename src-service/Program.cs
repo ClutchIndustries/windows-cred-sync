@@ -142,7 +142,8 @@ internal static class Program
             async Task<Destination> Probe(ConnectionMethod method, CancellationToken cancellation)
             {
                 CheckCurrent();
-                string? preferred = !host.PreferPriority && state.Last?.Selected?.Method == method
+                string? preferred = method.Kind != MethodKind.NetBios && !host.PreferPriority &&
+                    state.Last?.Selected?.Method == method
                     ? state.Last.Selected.Destination.Ip : null;
                 var destination = await Probes.CheckAsync(host, method, !test, preferred, cancellation);
                 CheckCurrent();
@@ -150,7 +151,7 @@ internal static class Program
                 {
                     var choice = new Selection(method, destination);
                     await LmhostsFile.ApplyAsync(host, choice, cancellation);
-                    await Routes.VerifyNameAsync(host, choice, cancellation, host.UseLmhosts);
+                    await Routes.VerifyDestinationAsync(host, choice, cancellation, host.UseLmhosts);
                     CheckCurrent();
                 }
                 return destination;
@@ -162,7 +163,8 @@ internal static class Program
             if (test)
             {
                 check = check with { LastLive = previous };
-                if (check.Selected != previous?.Selected)
+                // Test the current DHCP address even if the live pin has not refreshed yet.
+                if (check.Selected != previous?.Selected && check.Selected?.Method.Kind != MethodKind.NetBios)
                     check = check with { Selected = null, Reason = "Selection differs from live state. Wait for refresh." };
             }
             else
