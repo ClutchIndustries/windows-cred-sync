@@ -8,6 +8,8 @@
     <MediaTemplate EmbedCab="yes"/>
     <MajorUpgrade AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="A newer version of Clutch Cred Sync is already installed."/>
+    <!-- Prereleases share file versions. Schedule both private executables even when the old files still exist at costing. -->
+    <Property Id="REINSTALLMODE" Value="amus"/>
     <!-- Keep lock detection, but let the user quit the tray app and retry. -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="DisableShutdown"/>
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/ClutchIndustries/windows-cred-sync"/>
@@ -32,21 +34,23 @@
         </Directory>
       </Directory>
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="InstallFolder" Name="Windows Cred Sync">
-          <Component Id="Application" Guid="8B58C0A3-86A2-4080-8476-6C88D461B830" Win64="yes">
-            <File Id="AppExe" Source="publish/WindowsCredSync.exe" KeyPath="yes"/>
-            <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
-                           Name="WindowsCredSync" Type="string" Value="&quot;[#AppExe]&quot; --logon"/>
-            <RemoveFolder Id="InstallDirectory" On="uninstall"/>
-          </Component>
-          <Component Id="Resolver" Guid="C1B7FE74-0485-41C6-BED0-67F7DD63EB8B" Win64="yes">
-            <File Id="ServiceExe" Source="publish/WindowsCredSync.Service.exe" KeyPath="yes"/>
-            <ServiceInstall Id="InstallResolver" Name="WindowsCredSyncLmhosts" DisplayName="Clutch Cred Sync LMHOSTS"
-                            Description="Applies administrator-configured NetBIOS address priorities."
-                            Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes"/>
-            <ServiceControl Id="ControlResolver" Name="WindowsCredSyncLmhosts" Start="install"
-                            Stop="both" Remove="uninstall" Wait="yes"/>
-          </Component>
+        <Directory Id="ClutchFrontierFolder" Name="CLFRONT|ClutchFrontier">
+          <Directory Id="InstallFolder" Name="CREDSYNC|WindowsCredSync">
+            <Component Id="Application" Guid="F190598F-17B7-42F3-AF54-96813FB8FF27" Win64="yes">
+              <File Id="AppExe" Source="publish/WindowsCredSync.exe" DefaultVersion="$(var.Version).0" KeyPath="yes"/>
+              <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                             Name="WindowsCredSync" Type="string" Value="&quot;[#AppExe]&quot; --logon"/>
+              <RemoveFolder Id="InstallDirectory" On="uninstall"/>
+            </Component>
+            <Component Id="Resolver" Guid="6DCA72D0-15BB-4E15-9B7E-45F4F195F614" Win64="yes">
+              <File Id="ServiceExe" Source="publish/WindowsCredSync.Service.exe" DefaultVersion="$(var.Version).0" KeyPath="yes"/>
+              <ServiceInstall Id="InstallResolver" Name="WindowsCredSyncLmhosts" DisplayName="Clutch Cred Sync LMHOSTS"
+                              Description="Applies administrator-configured NetBIOS address priorities."
+                              Type="ownProcess" Start="auto" ErrorControl="normal" Vital="yes"/>
+              <ServiceControl Id="ControlResolver" Name="WindowsCredSyncLmhosts" Start="install"
+                              Stop="both" Remove="uninstall" Wait="yes"/>
+            </Component>
+          </Directory>
         </Directory>
       </Directory>
     </Directory>
