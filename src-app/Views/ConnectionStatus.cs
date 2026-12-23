@@ -27,7 +27,7 @@ internal sealed record ConnectionStatus(Host Host, HostResult? Result, bool HasS
         {
             if (Selected is { } selected)
             {
-                yield return new("Destination", $"{string.Join(", ", selected.Destination.Addresses)} via {selected.Destination.Route}");
+                yield return new("Destination", selected.Destination.Display);
                 var check = Result!.Check;
                 yield return new("Selection", check.Reason);
                 if (check.Details.Length > 1)

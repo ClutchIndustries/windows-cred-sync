@@ -17,7 +17,8 @@
                         <ComboBoxItem Content="Local NetBIOS Resolution" Tag="{x:Static local:MethodKind.NetBios}"/>
                         <ComboBoxItem Content="Cloudflare WARP" Tag="{x:Static local:MethodKind.Warp}"/>
                         <ComboBoxItem Content="WireGuard" Tag="{x:Static local:MethodKind.WireGuard}"/>
-                        <ComboBoxItem Content="Direct IP (ping)" Tag="{x:Static local:MethodKind.Direct}"/>
+                        <ComboBoxItem Content="Ping IP" Tag="{x:Static local:MethodKind.Direct}"/>
+                        <ComboBoxItem Content="Fixed IP" Tag="{x:Static local:MethodKind.FixedIp}"/>
                     </ComboBox>
                 </DockPanel>
                 <StackPanel x:Name="WireGuard" Visibility="Collapsed">
@@ -46,6 +47,10 @@
                 <Trigger SourceName="Kind" Property="SelectedValue" Value="{x:Static local:MethodKind.Direct}">
                     <Setter TargetName="AddressLabel" Property="Text" Value="Destination IPv4 address"/>
                     <Setter TargetName="Trust" Property="Text" Value="Trust any device that answers ping at this IP. The server name is not checked."/>
+                </Trigger>
+                <Trigger SourceName="Kind" Property="SelectedValue" Value="{x:Static local:MethodKind.FixedIp}">
+                    <Setter TargetName="AddressLabel" Property="Text" Value="Destination IPv4 address"/>
+                    <Setter TargetName="Trust" Property="Text" Value="Use this IP without checking reachability. Enable Manage LMHOSTS to keep the name pinned even when offline."/>
                 </Trigger>
                 <Trigger SourceName="Kind" Property="SelectedValue" Value="{x:Static local:MethodKind.NetBios}">
                     <Setter TargetName="Address" Property="Visibility" Value="Collapsed"/>

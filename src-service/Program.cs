@@ -151,7 +151,9 @@ internal static class Program
                 {
                     var choice = new Selection(method, destination);
                     await LmhostsFile.ApplyAsync(host, choice, cancellation);
-                    await Routes.VerifyDestinationAsync(host, choice, cancellation, host.UseLmhosts);
+                    // A fixed pin stays in place even when Windows has no route to it.
+                    if (!choice.IsFixedPin(host))
+                        await Routes.VerifyDestinationAsync(host, choice, cancellation, host.UseLmhosts);
                     CheckCurrent();
                 }
                 return destination;

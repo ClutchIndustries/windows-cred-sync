@@ -10,6 +10,10 @@ internal static class Probes
     internal static async Task<Destination> CheckAsync(Host host, ConnectionMethod method,
         bool allowStart, string? preferredIp, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        if (method.Kind == MethodKind.FixedIp)
+            return new(method.Ip, null);
+
         if (method.Kind is MethodKind.Warp or MethodKind.WireGuard &&
             !NetworkInterface.GetAllNetworkInterfaces().Any(adapter => Routes.Matches(adapter, method)))
         {

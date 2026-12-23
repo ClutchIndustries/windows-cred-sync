@@ -83,6 +83,25 @@ var defaults = new Host();
 Check(defaults.UseLmhosts && defaults.Methods.Single() is { Kind: MethodKind.NetBios, Label: "Local NetBIOS Resolution" },
     "New hosts should pin local NetBIOS names");
 
+var fixedSettings = JsonSerializer.Deserialize<Settings>("""
+    {"AllowNetBiosDiscovery":false,"Hosts":[{"Name":"FILES","Methods":[
+        {"Kind":"FixedIp","Ip":"192.0.2.10"},{"Kind":"Direct","Ip":"192.0.2.11","Enabled":false}]}]}
+    """)!;
+fixedSettings.Validate();
+var files = fixedSettings.Hosts.Single();
+Check(files.Methods[1].Label == "Ping IP", "Existing Direct methods must display as Ping IP");
+var fixedMethod = files.Methods[0];
+Invalid(() => (fixedMethod with { Ip = "" }).Validate(files.Name), "Fixed IP accepted a missing address");
+Invalid(() => (fixedMethod with { Ip = "::1" }).Validate(files.Name), "Fixed IP accepted IPv6");
+Invalid(() => (fixedMethod with { AllowedIps = "192.0.2.11" }).Validate(files.Name), "Fixed IP bypassed address restrictions");
+var fixedCheck = await Selector.ChooseAsync(files, null, (method, token) =>
+    Probes.CheckAsync(files, method, false, "192.0.2.11", token), false, default);
+Check(fixedCheck.Selected is { Method.Label: "Fixed IP", Destination: { Ip: "192.0.2.10", Route: null } } &&
+    fixedCheck.Selected.IsFixedPin(files), "Fixed IP must select the configured address without network access");
+var fixedEntry = LmhostsFile.Edit("", [files], files.Name, fixedCheck.Selected!.Destination.Ip);
+Check(LmhostsFile.ManagedEntry(LmhostsFile.Edit(fixedEntry, [files]), files.Name) == "192.0.2.10",
+    "The configured fixed address must survive pruning");
+
 var server = Discovery.NameQuery("office", 0x20);
 var computer = Discovery.NameQuery("OFFICE", 0x00);
 Check(server.AsSpan(13, 32).SequenceEqual("EPEGEGEJEDEFCACACACACACACACACACA"u8) &&

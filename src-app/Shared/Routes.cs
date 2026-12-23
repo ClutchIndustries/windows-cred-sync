@@ -74,8 +74,13 @@ internal static class Routes
                 var addresses = await DestinationAddressesAsync(host, selected, name, token);
                 if (expected == null || expected.SetEquals(addresses.Select(ip => ip.ToString())))
                 {
-                    if (addresses.Any(ip => Verify(selected.Method, ip) != selected.Destination.Route))
-                        throw new IOException($"Route to {name} changed during verification.");
+                    foreach (var ip in addresses)
+                    {
+                        // Fixed IP has no discovery route. Still require a clear route before SMB access.
+                        string route = Verify(selected.Method, ip);
+                        if (selected.Method.Kind != MethodKind.FixedIp && route != selected.Destination.Route)
+                            throw new IOException($"Route to {name} changed during verification.");
+                    }
                     return;
                 }
                 if (!afterWrite || attempt == 3)

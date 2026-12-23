@@ -4,8 +4,9 @@ using System.Text.RegularExpressions;
 
 namespace WindowsCredSync;
 
+// Value 4 is reserved for the retired Windows resolver in older settings.
 [JsonConverter(typeof(JsonStringEnumConverter<MethodKind>))]
-public enum MethodKind { Warp, WireGuard, Direct, NetBios }
+public enum MethodKind { Warp, WireGuard, Direct, NetBios, FixedIp = 5 }
 
 public sealed record ConnectionMethod
 {
@@ -23,7 +24,8 @@ public sealed record ConnectionMethod
     {
         MethodKind.Warp => "Cloudflare WARP",
         MethodKind.WireGuard => $"WireGuard {Tunnel}",
-        MethodKind.Direct => "Direct IP",
+        MethodKind.Direct => "Ping IP",
+        MethodKind.FixedIp => "Fixed IP",
         MethodKind.NetBios => "Local NetBIOS Resolution",
         _ => throw new InvalidDataException("Unknown connection method.")
     };
@@ -41,17 +43,23 @@ public sealed record ConnectionMethod
         if (Kind == MethodKind.WireGuard && !Regex.IsMatch(Tunnel, @"^[a-zA-Z0-9_=+.-]{1,32}$"))
             throw new InvalidDataException($"Check the WireGuard tunnel name for {name}.");
         if (Kind == MethodKind.NetBios) Ip = "";
-        if (Ip == "" && Kind == MethodKind.Direct || Ip != "" && !Lmhosts.IsAddress(Ip) ||
+        bool requiresIp = Kind is MethodKind.Direct or MethodKind.FixedIp;
+        if ((requiresIp || Ip != "") && !Lmhosts.IsAddress(Ip) ||
             Allowed.Any(ip => !Lmhosts.IsAddress(ip)) || Ip != "" && Allowed.Length > 0 && !Allowed.Contains(Ip))
             throw new InvalidDataException($"Check the IPv4 addresses for {name} ({Label}).");
     }
 }
 
-internal record Destination(string Ip, string Route, string? AdditionalIps = null)
+internal record Destination(string Ip, string? Route, string? AdditionalIps = null)
 {
     internal IEnumerable<string> Addresses => AdditionalIps == null ? [Ip] : AdditionalIps.Split(',').Prepend(Ip);
+    internal string Display => Route == null ? Ip : $"{string.Join(", ", Addresses)} via {Route}";
 }
-internal record Selection(ConnectionMethod Method, Destination Destination);
+
+internal record Selection(ConnectionMethod Method, Destination Destination)
+{
+    internal bool IsFixedPin(Host host) => host.UseLmhosts && Method.Kind == MethodKind.FixedIp;
+}
 
 internal record MethodCheck(int Priority, string Outcome, Destination? Destination = null, string? Error = null);
 internal record CheckResult(Selection? Selected, string[] Details, DateTimeOffset Checked, string Reason = "",
@@ -80,7 +88,7 @@ internal static class Selector
                     return;
                 }
                 string target = method.Ip == "" ? method.Lookup(host.Name) : method.Ip;
-                string result = destination == null ? error ?? outcome : $"{destination.Ip} via {destination.Route}";
+                string result = destination?.Display ?? error ?? outcome;
                 details.Add($"{method.Label} ({target}) - {result}");
             }
             if (!host.Allows(method))

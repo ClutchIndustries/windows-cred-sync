@@ -72,7 +72,12 @@ internal sealed class Sync
         if (check.Selected != null)
         {
             attempt.Stage = $"verifying the destination for {check.Selected.Method.Label}";
-            await Routes.VerifyDestinationAsync(host, check.Selected, token);
+            if (check.Selected.IsFixedPin(host))
+            {
+                if (test && check.ManagedEntry != check.Selected.Destination.Ip)
+                    throw new System.IO.IOException($"Expected the LMHOSTS entry for {host.Name} to be {check.Selected.Destination.Ip}.");
+            }
+            else await Routes.VerifyDestinationAsync(host, check.Selected, token);
             attempt.Verified = true;
         }
         return check;
@@ -132,6 +137,11 @@ internal sealed class Sync
         await EnterSignInAsync(attempt, token);
         try
         {
+            if (check.Selected.IsFixedPin(host))
+            {
+                attempt.Stage = "verifying the name and route before SMB sign-in";
+                await Routes.VerifyDestinationAsync(host, check.Selected, token);
+            }
             attempt.Smb = "Incomplete";
             attempt.Stage = "testing SMB sign-in";
             WindowsNetwork.TestFolders(host, host.Name, saved, attempt, token);

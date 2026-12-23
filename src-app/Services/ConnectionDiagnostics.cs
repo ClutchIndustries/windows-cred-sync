@@ -55,7 +55,7 @@ internal sealed class ConnectionDiagnostics(string version)
         void DestinationFields(Destination destination)
         {
             foreach (string ip in destination.Addresses) Field("IPv4 address", ip, 4);
-            Field("Route", destination.Route, 4);
+            if (destination.Route != null) Field("Route", destination.Route, 4);
         }
 
         text.AppendLine("Clutch Cred Sync - Connection diagnostics");
@@ -98,7 +98,8 @@ internal sealed class ConnectionDiagnostics(string version)
                 Field("Selected method", check.Selected?.Method.Label ?? "None");
                 Field("Selection reason", check.Reason);
                 if (check.ManagedEntry != null) Field("LMHOSTS file entry", check.ManagedEntry);
-                Field(check.Selected?.Method.Kind == MethodKind.NetBios ? "NetBIOS and route" : "Name and route",
+                Field(check.Selected?.IsFixedPin(host) == true ? "LMHOSTS pin" :
+                    check.Selected?.Method.Kind == MethodKind.NetBios ? "NetBIOS and route" : "Name and route",
                     result.Verified ? "Verified" : check.Selected == null ? "Not tested" : "Failed");
                 if (check.LastLive is { } live)
                 {

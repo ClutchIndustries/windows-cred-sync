@@ -16,12 +16,13 @@ Clutch Cred Sync keeps a stable computer name for applications and mapped drives
 | --- | --- |
 | Cloudflare WARP | Windows routes the destination through the connected [CloudflareWARP adapter](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/device-ips/). Configure private routing in Cloudflare. |
 | WireGuard | Windows routes the destination through the named WireGuard adapter. Optionally allow the machine service to start the [installed tunnel service](https://github.com/WireGuard/wireguard-windows/blob/master/docs/enterprise.md). |
-| Direct IP | A device answers ICMP ping at the configured address. |
+| Ping IP | A device answers ICMP ping at the configured address. |
+| Fixed IP | With **Manage LMHOSTS** enabled, Sync pins the name to the configured IPv4 address without a lookup or ping, even offline. Use it as the only enabled method to keep the same address on every network. |
 | Local NetBIOS Resolution | Each check uses a fresh UDP 137 broadcast for the [computer and file-server names](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-brws/0c773bdd-78e2-4d8b-8b3d-b7506849847b). Sync updates the LMHOSTS pin from the reply without consulting Windows name resolution. Group names and conflicting replies are rejected. |
 
-Enter a tunnel's destination IP or leave it blank for name lookup. An alternative name can supply the lookup and credential target while drives use the primary name. Optional address restrictions apply to every answer. Windows must route traffic unambiguously. Changing a name entry cannot select a different interface for the same IP.
+Enter a tunnel's destination IP or leave it blank for name lookup. An alternative name can supply the lookup and credential target while drives use the primary name. Optional address restrictions apply to every answer. Sync checks for an unambiguous route before SMB access. Changing a name entry cannot select a different interface for the same IP.
 
-Direct IP and local lookups can select an unrelated device on another network with the same address or name. Enable only the methods you trust.
+Ping IP, Fixed IP and local lookups can select an unrelated device on another network with the same address or name. Enable only the methods you trust.
 
 To block local discovery across all hosts, clear **Allow local NetBIOS discovery for all hosts** in **Admin settings** and save. Sync and diagnostics skip **Local NetBIOS Resolution** and use DNS or HOSTS for name checks. Sync never edits HOSTS. Windows SMB and other applications can resolve names independently.
 
