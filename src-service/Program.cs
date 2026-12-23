@@ -25,6 +25,7 @@ internal static class Program
         _handle = RegisterServiceCtrlHandlerW(Lmhosts.ServiceName, Handler);
         if (_handle == 0) return;
         Report(2); // SERVICE_START_PENDING
+        int error = 0;
         try
         {
             using var routes = new RouteWatch(() => Interlocked.Increment(ref _network));
@@ -32,9 +33,10 @@ internal static class Program
             Report(4); // SERVICE_RUNNING
             Task.WhenAll(workers).GetAwaiter().GetResult();
             LmhostsFile.ApplyAsync(clear: true).GetAwaiter().GetResult();
-            Report(1);
         }
-        catch { Report(1, 1064); } // ERROR_EXCEPTION_IN_SERVICE
+        catch { error = 1064; } // ERROR_EXCEPTION_IN_SERVICE
+        // Report SERVICE_STOPPED once, after the workers, pipes and route watcher are disposed.
+        Report(1, error);
     }
 
     private static NamedPipeServerStream OpenPipe(bool first)
@@ -159,7 +161,7 @@ internal static class Program
             CheckCurrent();
             if (test)
             {
-                if (previous != null) check = check with { Details = [$"Last live check · {previous.Summary}", ..check.Details] };
+                check = check with { LastLive = previous };
                 if (check.Selected != previous?.Selected)
                     check = check with { Selected = null, Reason = "Selection differs from live state. Wait for refresh." };
             }

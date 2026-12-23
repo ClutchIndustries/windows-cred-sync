@@ -14,12 +14,26 @@ namespace WindowsCredSync;
 [JsonConverter(typeof(JsonStringEnumConverter<CredentialUse>))]
 public enum CredentialUse { None = 0, SMB = 1, RDP = 2, Windows = 4, Generic = 8 }
 
-public sealed record Login(string Id, string Name, CredentialUse Uses, string WindowsTarget = "", string GenericTarget = "")
+public sealed record Login
 {
-    public string Key(string host) => $"{host}/{Id}";
-    public bool Includes(CredentialUse use) => Uses.HasFlag(use);
-    internal static bool ValidId(string? id) => Guid.TryParseExact(id, "N", out _) ||
+    public string Id { get; init; } = "Credentials";
+    public CredentialUse Uses { get; set; }
+    public string WindowsTarget { get; set; } = "";
+    public string GenericTarget { get; set; } = "";
+    internal bool Configured => Uses != CredentialUse.None;
+    internal static bool ValidId(string? id) => id == "Credentials" || Guid.TryParseExact(id, "N", out _) ||
         id?.Split('/', 2) is ["SMB" or "RDP" or "Windows" or "Generic", { Length: > 0 }];
+
+    [JsonIgnore]
+    public bool Smb { get => Uses.HasFlag(CredentialUse.SMB); set => Set(CredentialUse.SMB, value); }
+    [JsonIgnore]
+    public bool Rdp { get => Uses.HasFlag(CredentialUse.RDP); set => Set(CredentialUse.RDP, value); }
+    [JsonIgnore]
+    public bool Windows { get => Uses.HasFlag(CredentialUse.Windows); set => Set(CredentialUse.Windows, value); }
+    [JsonIgnore]
+    public bool Generic { get => Uses.HasFlag(CredentialUse.Generic); set => Set(CredentialUse.Generic, value); }
+
+    private void Set(CredentialUse use, bool enabled) => Uses = enabled ? Uses | use : Uses & ~use;
 
     [JsonIgnore]
     public string Description
@@ -27,39 +41,38 @@ public sealed record Login(string Id, string Name, CredentialUse Uses, string Wi
         get
         {
             List<string> uses = [];
-            if (Includes(CredentialUse.SMB)) uses.Add("SMB");
-            if (Includes(CredentialUse.RDP)) uses.Add("Remote Desktop");
-            if (Includes(CredentialUse.Windows)) uses.Add($"Windows · {WindowsTarget}");
-            if (Includes(CredentialUse.Generic)) uses.Add($"Generic · {GenericTarget}");
+            if (Smb) uses.Add("SMB");
+            if (Rdp) uses.Add("Remote Desktop");
+            if (Windows) uses.Add($"Windows ({WindowsTarget})");
+            if (Generic) uses.Add($"Generic ({GenericTarget})");
             return string.Join(", ", uses);
         }
     }
 
     internal IEnumerable<(CredentialUse Use, string Address)> Targets(Host host)
     {
-        if (Includes(CredentialUse.SMB))
+        if (Smb)
             foreach (string name in host.Names) yield return (CredentialUse.SMB, name);
-        if (Includes(CredentialUse.RDP))
+        if (Rdp)
             foreach (string name in host.Names) yield return (CredentialUse.RDP, $"TERMSRV/{name}");
-        if (Includes(CredentialUse.Windows)) yield return (CredentialUse.Windows, WindowsTarget);
-        if (Includes(CredentialUse.Generic)) yield return (CredentialUse.Generic, GenericTarget);
+        if (Windows) yield return (CredentialUse.Windows, WindowsTarget);
+        if (Generic) yield return (CredentialUse.Generic, GenericTarget);
     }
 
-    internal void Validate()
+    internal void Validate(string host)
     {
-        if (!ValidId(Id)) throw new InvalidDataException($"Invalid credential ID for {Name}.");
-        if (string.IsNullOrWhiteSpace(Name) || Name.Any(char.IsControl))
-            throw new InvalidDataException("Enter a name for each credential.");
+        if (!ValidId(Id)) throw new InvalidDataException($"Invalid credential ID for {host}.");
         const CredentialUse supported = CredentialUse.SMB | CredentialUse.RDP | CredentialUse.Windows | CredentialUse.Generic;
-        if (Uses == CredentialUse.None || (Uses & ~supported) != 0)
-            throw new InvalidDataException($"Choose at least one use for {Name}.");
-        if (Includes(CredentialUse.Windows)) ValidateTarget(WindowsTarget, 337);
-        if (Includes(CredentialUse.Generic)) ValidateTarget(GenericTarget, 32767);
+        if ((Uses & ~supported) != 0) throw new InvalidDataException($"Invalid credential use for {host}.");
+        WindowsTarget = Windows ? ValidateTarget(WindowsTarget, "Windows", 337) : "";
+        GenericTarget = Generic ? ValidateTarget(GenericTarget, "Generic", 32767) : "";
 
-        void ValidateTarget(string target, int limit)
+        string ValidateTarget(string target, string kind, int limit)
         {
+            target = target.Trim();
             if (string.IsNullOrWhiteSpace(target) || target.Any(char.IsControl) || target.Contains('*') || target.Length > limit)
-                throw new InvalidDataException($"Enter an exact credential target for {Name} (up to {limit} characters, no wildcards).");
+                throw new InvalidDataException($"Enter an exact {kind} target for {host} (up to {limit} characters, no wildcards).");
+            return target;
         }
     }
 
@@ -74,10 +87,10 @@ public sealed record Login(string Id, string Name, CredentialUse Uses, string Wi
         if (Service.ValueKind == JsonValueKind.Undefined) return this;
         return Service.ToString().ToUpperInvariant() switch
         {
-            "SMB" or "0" => new($"SMB/{host}", "Shared folders", CredentialUse.SMB),
-            "RDP" or "2" => new($"RDP/TERMSRV/{host}", "Remote Desktop", CredentialUse.RDP),
-            "WINDOWS" or "3" => new($"Windows/{Target}", $"Windows · {Target}", CredentialUse.Windows, Target ?? ""),
-            "GENERIC" or "4" => new($"Generic/{Target}", $"App · {Target}", CredentialUse.Generic, GenericTarget: Target ?? ""),
+            "SMB" or "0" => new() { Id = $"SMB/{host}", Smb = true },
+            "RDP" or "2" => new() { Id = $"RDP/TERMSRV/{host}", Rdp = true },
+            "WINDOWS" or "3" => new() { Id = $"Windows/{Target}", Windows = true, WindowsTarget = Target ?? "" },
+            "GENERIC" or "4" => new() { Id = $"Generic/{Target}", Generic = true, GenericTarget = Target ?? "" },
             _ => null
         };
     }
@@ -157,15 +170,20 @@ public sealed class Host : HostEndpoint, IJsonOnDeserialized, IJsonOnDeserializi
         JsonSerializer.SerializeToUtf8Bytes(new { Host = this, AllowNetBiosDiscovery })));
     internal IEnumerable<string> Names => Methods.Select(m => m.Lookup(Name)).Prepend(Name)
         .Distinct(StringComparer.OrdinalIgnoreCase);
-    public ObservableCollection<Login> Logins { get; set; } = [];
-    internal Login? SmbLogin => Logins.FirstOrDefault(l => l.Includes(CredentialUse.SMB));
+    public Login Credential { get; set; } = new();
+    [JsonIgnore]
+    public string CredentialName => $"{Name} Credentials";
+    internal string CredentialKey => $"{Name}/{Credential.Id}";
+    [JsonInclude, JsonPropertyName("Logins"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal Login[]? LegacyLogins { get; set; }
     public ObservableCollection<Share> Shares { get; set; } = [];
 
     void IJsonOnDeserializing.OnDeserializing() => Methods = null!;
 
     void IJsonOnDeserialized.OnDeserialized()
     {
-        Logins = [.. Logins.Select(login => login?.Migrate(Name.Trim())).OfType<Login>()];
+        if (LegacyLogins is [var login]) Credential = login?.Migrate(Name.Trim()) ?? new();
+        LegacyLogins = null;
         if (Methods != null) return;
         Methods = [];
         UseLmhosts = false;
@@ -223,20 +241,13 @@ public sealed class Settings : INotifyPropertyChanged
             foreach (var method in host.Methods) method.Validate(host.Name);
             foreach (var name in host.Names)
                 if (!names.Add(name)) throw new InvalidDataException($"{name} is used by multiple hosts.");
-            HashSet<string> ids = new(StringComparer.OrdinalIgnoreCase);
-            HashSet<string> labels = new(StringComparer.OrdinalIgnoreCase);
-            foreach (var login in host.Logins)
-            {
-                login.Validate();
-                if (!ids.Add(login.Id) || !labels.Add(login.Name.Trim()))
-                    throw new InvalidDataException($"Each credential on {host.Name} needs a unique name and ID.");
-                foreach (var (use, address) in login.Targets(host))
-                    if (!targets.Add($"{use == CredentialUse.Generic}/{address}"))
-                        throw new InvalidDataException($"Multiple credential uses would overwrite {address}.");
-            }
+            host.Credential.Validate(host.Name);
+            foreach (var (use, address) in host.Credential.Targets(host))
+                if (!targets.Add($"{use == CredentialUse.Generic}/{address}"))
+                    throw new InvalidDataException($"Multiple credential uses would overwrite {address}.");
 
-            if (host.Shares.Count > 0 && host.SmbLogin == null)
-                throw new InvalidDataException($"Enable SMB on a credential for the drives on {host.Name}.");
+            if (host.Shares.Count > 0 && !host.Credential.Smb)
+                throw new InvalidDataException($"Enable SMB for the drives on {host.Name}.");
             foreach (var share in host.Shares)
             {
                 share.Drive = share.Drive.Trim().TrimEnd(':').ToUpperInvariant();

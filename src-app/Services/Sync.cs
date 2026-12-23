@@ -14,7 +14,8 @@ internal sealed class Sync
     internal static Sync For(Host host) => Hosts.GetOrAdd(host.Name, _ => new());
     private readonly SemaphoreSlim _gate = new(1);
     private UserCredential? _rejected;
-    private readonly Dictionary<string, CredentialFailure> _saveFailures = [];
+    private CredentialFailure? _saveFailure;
+    private Login? _refreshedLogin;
 
     internal static bool AuthenticationFailed(Exception ex) =>
         (ex is Win32Exception error ? error.NativeErrorCode : ex.HResult & 0xffff)
@@ -26,47 +27,74 @@ internal sealed class Sync
         await _gate.WaitAsync(token);
         try
         {
-            _saveFailures.Clear();
-            foreach (var login in host.Logins)
+            _refreshedLogin = host.Credential;
+            _saveFailure = credentials.RefreshWindows(host);
+        }
+        catch (Exception ex) { _saveFailure = new(host.Credential.Uses, ex.Message); }
+        finally { _gate.Release(); }
+    }
+
+    internal async Task<HostTest> TestAsync(Host host, UserCredentials credentials, CancellationToken token)
+    {
+        await _gate.WaitAsync(token);
+        CheckResult? check = null;
+        bool verified = false;
+        try
+        {
+            check = await LmhostsClient.CheckAsync(host, true, token);
+            if (check.Selected == null) return new(host, check);
+            await Routes.VerifyNameAsync(host, check.Selected, token);
+            verified = true;
+            if (!host.Credential.Smb) return new(host, check, verified, "Not configured");
+            string key = host.CredentialKey;
+            if (credentials.Get(key) is not { } saved)
+                return new(host, check, verified, credentials.Decided(key) ? "Skipped by user" : "No saved credential");
+
+            try
             {
-                try
-                {
-                    if (credentials.RefreshWindows(host, login) is { } failure) _saveFailures[login.Id] = failure;
-                }
-                catch (Exception ex) { _saveFailures[login.Id] = new(login.Uses, ex.Message); }
+                var folders = WindowsNetwork.TestFolders(host, host.Name, saved, token);
+                _rejected = null;
+                return new(host, check, verified, "Passed", folders);
             }
+            catch (Exception ex) when (AuthenticationFailed(ex))
+            {
+                _rejected = saved;
+                return new(host, check, verified, "Rejected. Automatic sign-in paused.", Error: ex.Message);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
+        {
+            return new(host, check, verified, verified ? "Failed" : "Not tested", Error: ex.Message);
         }
         finally { _gate.Release(); }
     }
 
-    internal async Task<HostResult> CheckAsync(Host host, UserCredentials credentials, bool test, CancellationToken token)
+    internal async Task<HostResult> CheckAsync(Host host, UserCredentials credentials, CancellationToken token)
     {
         await _gate.WaitAsync(token);
         try
         {
-            var check = await LmhostsClient.CheckAsync(host, test, token);
+            var check = await LmhostsClient.CheckAsync(host, false, token);
             List<string> lines = [];
-            if (!test)
-                foreach (var entry in host.Logins)
-                    if (_saveFailures.TryGetValue(entry.Id, out var failure)) lines.Add($"{entry.Name} · {failure.Message}");
+            var failure = _refreshedLogin == host.Credential ? _saveFailure : null;
+            if (failure != null) lines.Add($"{host.CredentialName} - {failure.Message}");
             bool success = lines.Count == 0;
             HostResult Report() => new(check, success && check.Selected != null, lines.ToArray());
             if (check.Selected == null) return Report();
             await Routes.VerifyNameAsync(host, check.Selected, token);
-            var login = host.SmbLogin;
-            if (login == null || !test && host.Shares.Count == 0) return Report();
-            if (!test && _saveFailures.TryGetValue(login.Id, out var failed) && failed.Uses.HasFlag(CredentialUse.SMB))
+            if (!host.Credential.Smb || host.Shares.Count == 0) return Report();
+            if (failure?.Uses.HasFlag(CredentialUse.SMB) == true)
             {
-                lines.Add($"Drives disabled. Choose Apply to retry saving {login.Name}.");
+                lines.Add($"Drives disabled. Choose Apply to retry saving {host.CredentialName}.");
                 return Report();
             }
-            string key = login.Key(host.Name);
+            string key = host.CredentialKey;
             if (credentials.Get(key) is not { } saved)
             {
-                lines.Add(credentials.Decided(key) ? $"{login.Name} skipped." : $"Save {login.Name} in Credentials.");
+                lines.Add(credentials.Decided(key) ? $"{host.CredentialName} skipped." : $"Save {host.CredentialName}.");
                 return Report();
             }
-            if (!test && _rejected != null && _rejected.Username == saved.Username &&
+            if (_rejected != null && _rejected.Username == saved.Username &&
                 _rejected.ProtectedPassword.AsSpan().SequenceEqual(saved.ProtectedPassword))
             {
                 success = false;
@@ -76,37 +104,22 @@ internal sealed class Sync
 
             try
             {
-                token.ThrowIfCancellationRequested();
-                if (test)
+                int connected = 0;
+                foreach (var share in host.Shares)
                 {
-                    var folders = WindowsNetwork.TestFolders(host, host.Name, saved, token);
-                    _rejected = null;
-                    lines.Add("Shared folder sign-in succeeded.");
-                    foreach (var folder in folders)
+                    token.ThrowIfCancellationRequested();
+                    try
                     {
-                        success &= folder.Error == null;
-                        lines.Add($"{folder.Drive}: {folder.Error ?? "Folder opened."}");
+                        await WindowsNetwork.EnsureMappedAsync(host, check.Selected, share, saved.ForServer(host.Name), token);
+                        connected++;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException && !AuthenticationFailed(ex))
+                    {
+                        success = false;
+                        lines.Add($"{share.Drive}: {ex.Message}");
                     }
                 }
-                else
-                {
-                    int connected = 0;
-                    foreach (var share in host.Shares)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        try
-                        {
-                            await WindowsNetwork.EnsureMappedAsync(host, check.Selected, share, saved.ForServer(host.Name), token);
-                            connected++;
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException && !AuthenticationFailed(ex))
-                        {
-                            success = false;
-                            lines.Add($"{share.Drive}: {ex.Message}");
-                        }
-                    }
-                    lines.Add($"{connected}/{host.Shares.Count} drives connected");
-                }
+                lines.Add($"{connected}/{host.Shares.Count} drives connected");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

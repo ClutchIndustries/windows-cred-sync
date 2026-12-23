@@ -198,9 +198,8 @@ public partial class App : Application
             Update(State.Working, "Checking your sign-ins…");
             var credentials = UserCredentials.Read();
             foreach (var host in settings.Hosts)
-                foreach (var login in host.Logins)
-                    if (!credentials.Decided(login.Key(host.Name)))
-                        new LoginWindow(host, login, credentials) { Owner = _window }.ShowDialog();
+                if (host.Credential.Configured && !credentials.Decided(host.CredentialKey))
+                    new LoginWindow(host, credentials) { Owner = _window }.ShowDialog();
 
             Update(State.Working, "Updating your saved sign-ins…");
             await Task.WhenAll(settings.Hosts.Select(host => Task.Run(() =>
@@ -268,7 +267,7 @@ public partial class App : Application
                 HostResult result;
                 try
                 {
-                    result = await Task.Run(() => Sync.For(host).CheckAsync(host, UserCredentials.Read(), false, token), token);
+                    result = await Task.Run(() => Sync.For(host).CheckAsync(host, UserCredentials.Read(), token), token);
                 }
                 catch (Exception ex) when (!token.IsCancellationRequested)
                 {

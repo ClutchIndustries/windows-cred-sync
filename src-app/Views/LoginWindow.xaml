@@ -1,37 +1,21 @@
 <Window x:Class="WindowsCredSync.LoginWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="Host credential" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+    Title="Clutch Cred Sync" Width="460" SizeToContent="Height" ResizeMode="NoResize"
     WindowStartupLocation="CenterOwner" Background="White" Foreground="{StaticResource Ink}">
     <StackPanel Margin="24">
-        <TextBlock x:Name="Heading" Text="Credential" Style="{StaticResource Heading}" TextWrapping="Wrap"/>
-        <StackPanel x:Name="RequirementEditor">
-            <TextBlock Text="Name shown to users" Margin="0,16,0,4"/>
-            <TextBox x:Name="LoginName"/>
-            <TextBlock Text="Use this sign-in for" FontWeight="SemiBold" Margin="0,16,0,0"/>
-            <CheckBox x:Name="Smb" Content="SMB shared folders and network drives" Margin="0,10,0,0"/>
-            <CheckBox x:Name="Rdp" Content="Remote Desktop (RDP)" Margin="0,8,0,0"/>
-            <TextBlock Style="{StaticResource Hint}" Text="SMB and RDP include all server aliases."/>
-            <CheckBox x:Name="WindowsUse" Content="Windows credential target" Margin="0,8,0,4"/>
-            <TextBox x:Name="WindowsTarget" IsEnabled="{Binding IsChecked, ElementName=WindowsUse}" MaxLength="337"/>
-            <CheckBox x:Name="Generic" Content="Generic credential target" Margin="0,12,0,4"/>
-            <TextBox x:Name="GenericTarget" IsEnabled="{Binding IsChecked, ElementName=Generic}" MaxLength="32767"/>
-            <TextBlock Style="{StaticResource Hint}" Text="Enter the exact target each application uses in Windows Credential Manager."/>
-        </StackPanel>
-        <StackPanel x:Name="Secret" Visibility="Collapsed">
-            <TextBlock x:Name="ManagedTarget" FontWeight="SemiBold" Margin="0,12,0,0" TextWrapping="Wrap"/>
-            <TextBlock x:Name="ManagedHint" Style="{StaticResource Hint}"/>
-            <TextBlock Text="User name" Margin="0,12,0,4"/>
-            <TextBox x:Name="User" MaxLength="513"/>
-            <TextBlock Text="Password" Margin="0,12,0,4"/>
-            <PasswordBox x:Name="Password" MaxLength="1280"/>
-            <TextBlock x:Name="PasswordHint" Style="{StaticResource Hint}"/>
-            <TextBlock Style="{StaticResource Hint}" Text="Save updates all listed uses in Windows. Skip leaves existing passwords in Windows and stops further prompts. You can change your choice in Credentials."/>
-        </StackPanel>
+        <TextBlock x:Name="Heading" Style="{StaticResource Heading}" TextWrapping="Wrap"/>
+        <TextBlock x:Name="ManagedHint" Style="{StaticResource Hint}"/>
+        <TextBlock Text="User name" Margin="0,12,0,4"/>
+        <TextBox x:Name="User" MaxLength="513"/>
+        <TextBlock Text="Password" Margin="0,12,0,4"/>
+        <PasswordBox x:Name="Password" PasswordChar="*" MaxLength="1280"/>
+        <TextBlock x:Name="PasswordHint" Style="{StaticResource Hint}"/>
+        <TextBlock Style="{StaticResource Hint}" Text="Save updates all listed uses in Windows. Skip leaves existing passwords in Windows and stops further prompts. You can change your choice in Credentials."/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
             <Button Content="Cancel" IsCancel="True" Padding="16,7" Margin="0,0,8,0"/>
-            <Button x:Name="SkipButton" Content="Skip" Visibility="Collapsed" Click="Skip" Padding="16,7" Margin="0,0,8,0"/>
-            <Button x:Name="DoneButton" Content="Done" IsDefault="True" Style="{StaticResource Primary}" Click="Done"/>
+            <Button Content="Skip" Click="Skip" Padding="16,7" Margin="0,0,8,0"/>
+            <Button Content="Save" IsDefault="True" Style="{StaticResource Primary}" Click="Save"/>
         </StackPanel>
     </StackPanel>
 </Window>

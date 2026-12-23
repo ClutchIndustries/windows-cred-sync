@@ -7,8 +7,8 @@ Clutch Cred Sync keeps a stable computer name for applications and mapped drives
 1. Before updating, close **Admin settings**, then right-click the icon near the clock and choose **Quit**. Run the x64 MSI from [GitHub Releases](https://github.com/clutchindustries/windows-cred-sync/releases), choose **Install** and approve installation of the app and Windows service. Select **Finish** to open settings.
 2. In **Admin settings**, enter the NetBIOS name applications use (up to 15 characters, no dots). **Manage LMHOSTS** pins that name to the selected IPv4 address. Keep the computer name stable to retain saved sign-ins and skips.
 3. Add methods and use **Up** and **Down** to set priority. Leave **Switch immediately** unchecked to hold a working connection until it fails. Check it to switch on the first successful check of a higher priority method. Both policies try enabled methods in order when disconnected.
-4. Give each credential a name users will recognize. Select all uses that share the same user name and password. For Windows and Generic credentials, enter the exact targets. Edit an existing credential to retain saved sign-ins when renaming it.
-5. Enable **SMB** on one credential to configure **Network drives**. Enter paths relative to the server, such as `Data\Reports`. Choose **Save for all users**, then **Apply** in the user window.
+4. Under **Credentials**, choose where to use the host's single sign-in. Enter exact targets for Windows and Generic credentials. Leave all boxes clear if the host only needs name resolution.
+5. Enable **Shared folders (SMB)** to configure **Network drives**. Enter paths relative to the server, such as `Data\Reports`. Choose **Save for all users**, then **Apply** in the user window.
 
 ### Choosing methods
 
@@ -17,7 +17,7 @@ Clutch Cred Sync keeps a stable computer name for applications and mapped drives
 | Cloudflare WARP | Windows routes the destination through the connected [CloudflareWARP adapter](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/device-ips/). Configure private routing in Cloudflare. |
 | WireGuard | Windows routes the destination through the named WireGuard adapter. Optionally allow the machine service to start the [installed tunnel service](https://github.com/WireGuard/wireguard-windows/blob/master/docs/enterprise.md). |
 | Direct IP | A device answers ICMP ping at the configured address. |
-| Local NetBIOS Resolution | A local broadcast resolves the short name independently of the LMHOSTS pin. |
+| Local NetBIOS Resolution | A local UDP 137 broadcast asks for the [computer and file-server names](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-brws/0c773bdd-78e2-4d8b-8b3d-b7506849847b) independently of the LMHOSTS pin. Group names and conflicting replies are rejected. |
 
 Enter a tunnel's destination IP or leave it blank for name lookup. An alternative name can supply the lookup and credential target while drives use the primary name. Optional address restrictions apply to every answer. Windows must route traffic unambiguously. Changing a name entry cannot select a different interface for the same IP.
 
@@ -29,7 +29,7 @@ For a WARP-only test, leave only **Cloudflare WARP** enabled on the host. With W
 
 ## Sign in and sync
 
-Run the tray app as the signed-in user. Each named credential prompts once for **Save** or **Skip**. Both choices apply to all its uses. Click the icon near the clock and open **Credentials** to change a sign-in. Choose **Apply** to reconnect drives and return to **Status**. Drives stay disabled until you save the credential marked SMB for that host.
+Run the tray app as the signed-in user. **Save** or **Skip** applies to all selected uses for that host. Click the icon near the clock and open **Credentials** to change a sign-in. Choose **Apply** to reconnect drives and return to **Status**. Drives stay disabled until you save the host's sign-in.
 
 **Save** immediately updates [Windows Credential Manager](https://learn.microsoft.com/windows/win32/api/wincred/nf-wincred-credwritew) for your account, even offline. SMB and RDP entries cover each configured server name. Windows and Generic entries use the exact configured target. **Skip** leaves existing Windows entries untouched. Sign-in and **Apply** refresh saved entries before connection checks.
 
@@ -39,7 +39,9 @@ Keep the tray app running for automatic checks on network changes and resume. Op
 
 ## Test connections
 
-Open **Testing** and choose **Test connections** to check enabled methods without starting tunnels or changing name entries, drives or settings. When the result matches the live selection, Sync tries the saved SMB sign-in once in a separate session and checks each folder. After a rejected login, change the sign-in or test again to resume automatic attempts. Review network names, addresses and errors before sharing a report.
+Open **Testing** and choose **Test connections** to check enabled methods without starting tunnels or changing name entries, drives or settings. When the result matches the live selection, Sync tries the saved SMB sign-in once in a separate session and checks each folder. After a rejected login, change the sign-in or test again to resume automatic attempts.
+
+Review host names, addresses, paths and errors before sharing. **Copy report** copies the displayed report to the clipboard. **Export report** saves the same text as a UTF-8 file.
 
 ## Storage and maintenance
 

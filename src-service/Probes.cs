@@ -56,10 +56,10 @@ internal static class Probes
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                errors.Add($"{address} · {ex.Message}");
+                errors.Add($"IPv4 address   {address}{Environment.NewLine}Failure        {ex.Message}");
             }
         }
-        if (errors.Count != 0) throw new IOException(string.Join(" / ", errors));
+        if (errors.Count != 0) throw new IOException(string.Join(Environment.NewLine, errors));
         // Without a pin, Windows may choose any returned address.
         var first = verified[0];
         if (verified.Any(d => d.Route != first.Route)) throw new IOException("Answers use different routes.");

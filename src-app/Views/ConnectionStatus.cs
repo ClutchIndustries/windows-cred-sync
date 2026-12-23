@@ -36,20 +36,20 @@ internal sealed record ConnectionStatus(Host Host, HostResult? Result, bool HasS
             {
                 string target = m.Ip != "" ? m.Ip : m.Alias;
                 string label = target == "" ? m.Label : $"{m.Label} ({target})";
-                if (!m.Enabled) return $"{label} · disabled";
-                return Host.Allows(m) ? label : $"{label} · blocked by admin";
+                if (!m.Enabled) return $"{label} - disabled";
+                return Host.Allows(m) ? label : $"{label} - blocked by admin";
             });
             yield return new("Priority", Host.Methods.Count == 0 ? "No methods configured" : string.Join("  →  ", methods));
             yield return new("Switching", Host.PreferPriority
                 ? "Switch as soon as a higher priority method is available"
                 : "Keep the current method until it fails");
             yield return new("Name resolution", Host.UseLmhosts ? "Managed LMHOSTS entry" : "Unmanaged");
-            if (Host.Logins.Count > 0)
-                yield return new("Sign-ins", string.Join(Environment.NewLine, Host.Logins.Select(l => $"{l.Name} ({l.Description})")));
+            if (Host.Credential.Configured)
+                yield return new(Host.CredentialName, Host.Credential.Description);
             if (Host.Shares.Count > 0)
                 yield return new("Network drives", HasSmbCredential
                     ? string.Join(Environment.NewLine, Host.Shares.Select(s => $"{s.Drive}:  →  {s.Remote(Host.Name)}"))
-                    : $"Disabled until you save {Host.SmbLogin?.Name} in Credentials.");
+                    : $"Disabled until you save {Host.CredentialName}.");
             if (Result is { Messages.Length: > 0 })
                 yield return new("Sync results", string.Join(Environment.NewLine, Result.Messages));
             if (Result is { Available: false })

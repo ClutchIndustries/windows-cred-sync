@@ -2,7 +2,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="clr-namespace:WindowsCredSync"
-    Title="Clutch Cred Sync · Machine settings" Width="930" Height="790" MinWidth="760" MinHeight="580"
+    Title="Clutch Cred Sync - Machine settings" Width="930" Height="790" MinWidth="760" MinHeight="580"
     Background="#F3F6F9" Foreground="{StaticResource Ink}" WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <DataTemplate x:Key="MethodEditor">
@@ -17,7 +17,7 @@
                         <ComboBoxItem Content="Local NetBIOS Resolution" Tag="{x:Static local:MethodKind.NetBios}"/>
                         <ComboBoxItem Content="Cloudflare WARP" Tag="{x:Static local:MethodKind.Warp}"/>
                         <ComboBoxItem Content="WireGuard" Tag="{x:Static local:MethodKind.WireGuard}"/>
-                        <ComboBoxItem Content="Direct IP · ping" Tag="{x:Static local:MethodKind.Direct}"/>
+                        <ComboBoxItem Content="Direct IP (ping)" Tag="{x:Static local:MethodKind.Direct}"/>
                     </ComboBox>
                 </DockPanel>
                 <StackPanel x:Name="WireGuard" Visibility="Collapsed">
@@ -138,34 +138,68 @@
                     </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
-                            <DockPanel>
-                                <Button DockPanel.Dock="Right" Content="+  Credential" Click="AddLogin"/>
-                                <TextBlock Text="Credentials" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
-                            </DockPanel>
-                            <TextBlock Style="{StaticResource Hint}" Text="Name each sign-in and choose where to use it. Users enter one password per sign-in."/>
-                            <ItemsControl ItemsSource="{Binding Logins}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <DockPanel Margin="0,8,0,0">
-                                            <Button DockPanel.Dock="Right" Content="Remove" Click="RemoveLogin"/>
-                                            <Button DockPanel.Dock="Right" Content="Edit" Click="EditLogin" Margin="8,0"/>
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                                <TextBlock Text="{Binding Description}" Style="{StaticResource Hint}"/>
-                                            </StackPanel>
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <TextBlock Text="Credentials" Style="{StaticResource Heading}"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="Each user provides one sign-in for all selected uses. Leave all boxes clear to skip the prompt."/>
+                            <UniformGrid Columns="2" Margin="0,8,0,0">
+                                <CheckBox x:Name="Smb" Content="Shared folders (SMB)" IsChecked="{Binding Credential.Smb}"
+                                          ToolTipService.ShowOnDisabled="True" ToolTip="Remove this host's drives before turning off SMB.">
+                                    <CheckBox.Style>
+                                        <Style TargetType="CheckBox">
+                                            <Setter Property="IsEnabled" Value="False"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Shares.Count}" Value="0">
+                                                    <Setter Property="IsEnabled" Value="True"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </CheckBox.Style>
+                                </CheckBox>
+                                <CheckBox Content="Remote Desktop (RDP)" Margin="8,0,0,0" IsChecked="{Binding Credential.Rdp}"/>
+                            </UniformGrid>
+                            <TextBlock Style="{StaticResource Hint}" Text="SMB and RDP include all server aliases."/>
+                            <Separator Margin="0,8,0,12"/>
+                            <TextBlock Text="Windows Credential Manager" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="For other applications, enter the exact target each one uses."/>
+                            <Grid Margin="0,4,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <CheckBox x:Name="WindowsUse" Content="Windows target" VerticalAlignment="Center"
+                                          IsChecked="{Binding Credential.Windows}" Margin="0,0,18,8"/>
+                                <TextBox Grid.Column="1" Margin="0,0,0,8" MaxLength="337" AutomationProperties.Name="Windows target"
+                                         IsEnabled="{Binding IsChecked, ElementName=WindowsUse}"
+                                         Text="{Binding Credential.WindowsTarget, UpdateSourceTrigger=PropertyChanged}"/>
+                                <CheckBox Grid.Row="1" x:Name="GenericUse" Content="Generic target" VerticalAlignment="Center"
+                                          IsChecked="{Binding Credential.Generic}" Margin="0,0,18,0"/>
+                                <TextBox Grid.Row="1" Grid.Column="1" MaxLength="32767" AutomationProperties.Name="Generic target"
+                                         IsEnabled="{Binding IsChecked, ElementName=GenericUse}"
+                                         Text="{Binding Credential.GenericTarget, UpdateSourceTrigger=PropertyChanged}"/>
+                            </Grid>
                         </StackPanel>
                     </Border>
-                    <Border x:Name="DriveEditor" Style="{StaticResource Card}" IsEnabled="False">
+                    <Border Style="{StaticResource Card}" IsEnabled="{Binding IsChecked, ElementName=Smb}">
                         <StackPanel>
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="+  Drive" Click="AddDrive"/>
                                 <TextBlock Text="Network drives" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <TextBlock x:Name="DriveHint" Style="{StaticResource Hint}"/>
+                            <TextBlock>
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                        <Setter Property="Text" Value="Enable shared folders (SMB) to configure network drives."/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsChecked, ElementName=Smb}" Value="True">
+                                                <Setter Property="Text" Value="Users must save their sign-in to connect these drives. Enter a path such as Data\Reports."/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <ItemsControl ItemsSource="{Binding Shares}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>

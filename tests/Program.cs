@@ -1,5 +1,8 @@
+using System.Net;
 using System.Text.Json;
 using WindowsCredSync;
+using ServiceState = WindowsCredSync.ServiceRestart.State;
+using ServiceStatus = WindowsCredSync.ServiceRestart.ServiceStatus;
 
 [assembly: System.Runtime.Versioning.SupportedOSPlatform("windows")]
 
@@ -15,9 +18,49 @@ static void Invalid(Action validate, string message)
     throw new Exception(message);
 }
 
+static int Restart(ServiceStatus[] states, int[] stopResults, int[] startResults)
+{
+    int reads = 0, stops = 0, starts = 0;
+    int result = ServiceRestart.Restart(() => states[reads++], () => stopResults[stops++],
+        () => startResults[starts++], () => { });
+    Check(reads == states.Length && stops == stopResults.Length && starts == startResults.Length,
+        "Unexpected service restart sequence");
+    return result;
+}
+
+ServiceStatus running = new() { State = ServiceState.Running, Accepted = 1 };
+ServiceStatus stopping = new() { State = ServiceState.StopPending };
+ServiceStatus stopped = new() { State = ServiceState.Stopped };
+ServiceStatus starting = new() { State = ServiceState.StartPending };
+Check(Restart([running, stopping, stopped, stopped, starting, running], [1061], [1061, 0]) == 0,
+    "A transient control error left the service stopped");
+Check(Restart([starting, running, running, stopping, stopped, starting, running], [0], [0]) == 0,
+    "An accepted stop was sent twice or startup was not confirmed");
+Check(Restart([stopped, starting, running], [], [1056]) == 0, "Concurrent startup failed");
+Check(Restart([running], [5], []) == 5, "Access denial was ignored");
+Check(Restart([stopping, stopped, starting, new() { State = ServiceState.Stopped, ExitCode = 1064 }], [], [0]) == 1064,
+    "Startup failure was lost");
+
 var defaults = new Host();
 Check(defaults.UseLmhosts && defaults.Methods.Single() is { Kind: MethodKind.NetBios, Label: "Local NetBIOS Resolution" },
     "New hosts should pin local NetBIOS names");
+
+var server = Discovery.NameQuery("office", 0x20);
+var computer = Discovery.NameQuery("OFFICE", 0x00);
+Check(server.AsSpan(13, 32).SequenceEqual("EPEGEGEJEDEFCACACACACACACACACACA"u8) &&
+    computer.AsSpan(13, 30).SequenceEqual(server.AsSpan(13, 30)) && computer.AsSpan(43, 2).SequenceEqual("AA"u8),
+    "Incorrect NetBIOS name or suffix");
+var sender = new IPEndPoint(IPAddress.Parse("10.0.0.3"), 137);
+byte[] Reply(byte[] query, params byte[] records) =>
+    [query[0], query[1], 0x85, 0, 0, 0, 0, 1, 0, 0, 0, 0, ..query[12..], 0, 0, 0, 60, 0, (byte)records.Length, ..records];
+var single = Reply(server, 0x60, 0, 10, 0, 0, 3);
+var multiple = Reply(computer, 0x60, 0, 10, 0, 0, 4, 0x60, 0, 10, 0, 0, 3);
+Check(Discovery.IsAnswer(single, server, sender) && Discovery.IsAnswer(multiple, computer, sender),
+    "Missed a server or multihomed computer reply");
+Check(!Discovery.IsAnswer(Reply(computer, 0x80, 0, 10, 0, 0, 3), computer, sender) &&
+    !Discovery.IsAnswer(Reply(computer, 0, 0, 10, 0, 0, 4), computer, sender) &&
+    !Discovery.IsAnswer(multiple.AsSpan(..^1), computer, sender) && !Discovery.IsAnswer(single, computer, sender),
+    "Accepted a group, unrelated address, truncated reply or mismatched query");
 
 var host = new Host { Name = "OFFICE", Methods = [
     new() { Kind = MethodKind.NetBios },
@@ -60,8 +103,31 @@ var diagnostic = await Selector.ChooseAsync(savedPolicy.Hosts.Single(), null, (m
     tried.Add(method.Kind);
     return Task.FromResult(new Destination(method.Ip, "test"));
 }, true, default);
-Check(!tried.Contains(MethodKind.NetBios) && diagnostic.Details.Any(d => d.Contains("Blocked by machine")),
+Check(!tried.Contains(MethodKind.NetBios) && diagnostic.Attempts![0].Outcome.Contains("Blocked by machine"),
     "Diagnostics must skip and report blocked discovery");
+
+var reportHost = savedPolicy.Hosts.Single();
+reportHost.Credential = new() { Smb = true, Generic = true, GenericTarget = "Private target" };
+reportHost.Shares.Add(new() { Drive = "Z", Path = "Data" });
+var live = new CheckResult(diagnostic.Selected, [], DateTimeOffset.Now, "Still available");
+var probe = JsonSerializer.Deserialize<CheckResult>(JsonSerializer.Serialize(diagnostic with { LastLive = live }))!;
+var report = new ConnectionDiagnostics("v1.2.3") { Settings = savedPolicy };
+var failed = new Host { Name = "OTHER", Methods = [.. reportHost.Methods] };
+savedPolicy.Hosts.Add(failed);
+savedPolicy.Hosts.Add(new() { Name = "PENDING" });
+report.Results.Add(failed, new(failed, probe, Error: "Route changed"));
+report.Results.Add(reportHost, new(reportHost, probe, true, "Passed", [new("Z", "Access denied")]));
+var output = report.Format("Canceled");
+var fields = output.Split(Environment.NewLine).Select(line => line.Trim()).ToArray();
+bool Field(string label, string value) =>
+    fields.Any(line => line.StartsWith(label + " ", StringComparison.Ordinal) && line[label.Length..].TrimStart() == value);
+Check(Field("Run status", "Canceled") && Field("Hosts failed", "2") && Field("Hosts unfinished", "1") &&
+    output.IndexOf("OFFICE", StringComparison.Ordinal) < output.IndexOf("OTHER", StringComparison.Ordinal) &&
+    Field("Verification error", "Route changed") && Field("Selection reason", "Still available") &&
+    Field("Outcome", "Blocked by machine discovery settings") && Field("IPv4 address", "10.0.0.1") && Field("Route", "test") &&
+    Field("Drive", "Z:") && Field("Path", @"\\OFFICE\Data") && Field("Error", "Access denied") &&
+    !output.Contains("Private target"), "Diagnostic report lost fields, order or privacy");
+
 policy.AllowNetBiosDiscovery = true;
 policy.Validate();
 await Transition(MethodKind.NetBios, MethodKind.NetBios);
@@ -97,38 +163,41 @@ var migrated = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(set
 Check(migrated.Methods.Count == 3 && migrated.Methods[1] is
     { Kind: MethodKind.WireGuard, Ip: "10.0.0.2", StartTunnel: true, Tunnel: "work" } &&
     migrated.Methods[2].AllowedIps == "10.0.0.3", "Lost legacy policy");
-Check(migrated.SmbLogin?.Key(migrated.Name) == "OFFICE/SMB/OFFICE", "Changed credential key");
+Check(migrated.Credential.Smb && migrated.CredentialKey == "OFFICE/SMB/OFFICE", "Changed credential key");
 
 var legacy = JsonSerializer.Deserialize<Settings>("""
     {"Hosts":[{"Name":"DESK","Methods":[{"Kind":"Windows"},{"Kind":"NetBios"},{"Kind":4}],
-      "Logins":[{"Service":2},{"Service":"Generic","Target":"app/client"},{"Service":3,"Target":"REMOTE"}]}]}
+      "Logins":[{"Id":"a775c646ca96482da9e1219b06e36746","Name":"Office account","Uses":"SMB, RDP"}]}]}
     """)!;
 legacy.Validate();
 var desk = legacy.Hosts.Single();
-Check(desk.Methods.Single().Kind == MethodKind.NetBios &&
-    desk.Logins.Select(l => l.Key(desk.Name)).SequenceEqual(["DESK/RDP/TERMSRV/DESK","DESK/Generic/app/client","DESK/Windows/REMOTE"]),
-    "Retired method or lost legacy credentials");
+Check(desk.Methods.Single().Kind == MethodKind.NetBios && desk.Credential is { Smb: true, Rdp: true } &&
+    desk.CredentialName == "DESK Credentials" && desk.CredentialKey == "DESK/a775c646ca96482da9e1219b06e36746" &&
+    !JsonSerializer.Serialize(desk).Contains("Logins"), "Retired method or lost host credential");
 
-var combined = new Login(Guid.NewGuid().ToString("N"), "Office account",
-    CredentialUse.SMB | CredentialUse.RDP | CredentialUse.Windows | CredentialUse.Generic, "APP", "APP");
-migrated.Logins[0] = combined;
+var combined = new Login { Smb = true, Rdp = true, Windows = true, Generic = true, WindowsTarget = "APP", GenericTarget = "APP" };
+migrated.Credential = combined;
 migrated.Shares.Add(new() { Drive = "Z", Path = "Data" });
 var configured = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(new Settings { Hosts = [migrated] }))!;
 configured.Validate();
 var office = configured.Hosts.Single();
-Check(office.SmbLogin == combined && office.Revision == migrated.Revision &&
+Check(office.Credential == combined && office.Revision == migrated.Revision &&
     combined.Targets(office).SequenceEqual([
         (CredentialUse.SMB, "OFFICE"), (CredentialUse.SMB, "other.example"),
         (CredentialUse.RDP, "TERMSRV/OFFICE"), (CredentialUse.RDP, "TERMSRV/other.example"),
         (CredentialUse.Windows, "APP"), (CredentialUse.Generic, "APP")]), "Incorrect credential destinations");
-office.Logins[0] = combined with { Name = "Renamed", Uses = CredentialUse.RDP };
-Check(office.SmbLogin == null && office.Logins[0].Key(office.Name) == combined.Key(office.Name),
-    "Changing uses or name changed the saved sign-in");
+office.Credential.Smb = false;
+Check(!office.Credential.Smb && office.Credential.Rdp && office.CredentialKey == migrated.CredentialKey,
+    "Changing one use changed another use or the saved sign-in");
 Invalid(configured.Validate, "Drive accepted without SMB");
-office.Logins[0] = combined with { WindowsTarget = "termsrv/office" };
+office.Credential = combined with { WindowsTarget = "termsrv/office" };
 Invalid(configured.Validate, "Overlapping Windows and RDP targets accepted");
-Invalid((combined with { Uses = CredentialUse.None }).Validate, "No credential use selected");
-Invalid((combined with { GenericTarget = "" }).Validate, "Missing generic target");
+office.Credential = combined with { GenericTarget = "" };
+Invalid(configured.Validate, "Missing generic target");
+office.Shares.Clear();
+office.Credential.Uses = CredentialUse.None;
+configured.Validate();
+Check(!office.Credential.Configured && !office.Credential.Targets(office).Any(), "Empty uses still requested a sign-in");
 
 var vpn = new Routes.Row { Dest = 1, Mask = uint.MaxValue, Index = 4, Metric = 25 };
 var lan = new Routes.Row { Dest = 1, Mask = uint.MaxValue, Index = 5, Metric = 25 };
@@ -141,4 +210,4 @@ Check(pinned == manual + "10.0.0.2\tOFFICE\t#PRE # WindowsCredSync\r\n" &&
     LmhostsFile.Edit(pinned, [migrated], "OFFICE", "10.0.0.2") == pinned &&
     LmhostsFile.Edit(pinned, [migrated], "OFFICE") == manual, "Managed LMHOSTS entry cleanup");
 Invalid(() => LmhostsFile.Edit("10.0.0.5 server OFFICE\n", [migrated], "OFFICE", "10.0.0.2"), "Manual alias conflict missed");
-Console.WriteLine("Selection, migration, credential, route and LMHOSTS checks passed.");
+Console.WriteLine("Service restart, NetBIOS, selection, diagnostics, migration, credential, route and LMHOSTS checks passed.");

@@ -48,16 +48,16 @@ internal sealed class UserCredentials
         finally { CryptographicOperations.ZeroMemory(json); }
     }
 
-    public CredentialFailure? RefreshWindows(Host host, Login login)
+    public CredentialFailure? RefreshWindows(Host host)
     {
-        string key = login.Key(host.Name);
-        if (_justWritten.Contains(key)) return null;
-        return Get(key) is { } value ? WindowsNetwork.SaveCredential(host, login, value) : null;
+        string key = host.CredentialKey;
+        if (!host.Credential.Configured || _justWritten.Contains(key)) return null;
+        return Get(key) is { } value ? WindowsNetwork.SaveCredential(host, value) : null;
     }
 
-    public string? Save(Host host, Login login, UserCredential? value)
+    public string? Save(Host host, UserCredential? value)
     {
-        string key = login.Key(host.Name);
+        string key = host.CredentialKey;
         Directory.CreateDirectory(Folder);
         var temp = Path.Combine(Folder, Path.GetRandomFileName());
         var updated = new Dictionary<string, UserCredential?>(_values, _values.Comparer) { [key] = value };
@@ -78,7 +78,7 @@ internal sealed class UserCredentials
         {
             try
             {
-                if (WindowsNetwork.SaveCredential(host, login, value) is { } failure) return failure.Message;
+                if (WindowsNetwork.SaveCredential(host, value) is { } failure) return failure.Message;
                 _justWritten.Add(key);
             }
             catch (Exception ex) { return ex.Message; }

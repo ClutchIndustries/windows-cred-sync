@@ -43,7 +43,7 @@ public sealed record ConnectionMethod
         if (Kind == MethodKind.NetBios) Ip = "";
         if (Ip == "" && Kind == MethodKind.Direct || Ip != "" && !Lmhosts.IsAddress(Ip) ||
             Allowed.Any(ip => !Lmhosts.IsAddress(ip)) || Ip != "" && Allowed.Length > 0 && !Allowed.Contains(Ip))
-            throw new InvalidDataException($"Check the IPv4 addresses for {name} · {Label}.");
+            throw new InvalidDataException($"Check the IPv4 addresses for {name} ({Label}).");
     }
 }
 
@@ -51,34 +51,41 @@ internal record Destination(string Ip, string Route, string? AdditionalIps = nul
 {
     internal IEnumerable<string> Addresses => AdditionalIps == null ? [Ip] : AdditionalIps.Split(',').Prepend(Ip);
 }
-internal record Selection(ConnectionMethod Method, Destination Destination)
-{
-    internal string Description => $"{Method.Label} · {string.Join(", ", Destination.Addresses)} via {Destination.Route}";
-}
+internal record Selection(ConnectionMethod Method, Destination Destination);
 
-internal record CheckResult(Selection? Selected, string[] Details, DateTimeOffset Checked, string Reason = "")
-{
-    internal string Summary => $"{Selected?.Description ?? "Unavailable"} · {Checked.LocalDateTime:T} · {Reason}";
-}
+internal record MethodCheck(int Priority, string Outcome, Destination? Destination = null, string? Error = null);
+internal record CheckResult(Selection? Selected, string[] Details, DateTimeOffset Checked, string Reason = "",
+    MethodCheck[]? Attempts = null, CheckResult? LastLive = null);
 
 internal static class Selector
 {
     internal static async Task<CheckResult> ChooseAsync(Host host, Selection? active,
         Func<ConnectionMethod, CancellationToken, Task<Destination>> probe, bool testAll, CancellationToken token)
     {
-        var order = host.Methods.AsEnumerable();
+        var order = host.Methods.Select((method, index) => (method, priority: index + 1));
         if (!host.PreferPriority && active != null)
-            order = order.OrderByDescending(m => m == active.Method);
+            order = order.OrderByDescending(entry => entry.method == active.Method);
 
         List<string> details = [];
+        List<MethodCheck>? attempts = testAll ? [] : null;
         Selection? selected = null;
-        foreach (var method in order)
+        foreach (var (method, priority) in order)
         {
             token.ThrowIfCancellationRequested();
-            string label = $"{method.Label} · {(method.Ip == "" ? method.Lookup(host.Name) : method.Ip)}";
+            void Record(string outcome, Destination? destination = null, string? error = null)
+            {
+                if (attempts != null)
+                {
+                    attempts.Add(new(priority, outcome, destination, error));
+                    return;
+                }
+                string target = method.Ip == "" ? method.Lookup(host.Name) : method.Ip;
+                string result = destination == null ? error ?? outcome : $"{destination.Ip} via {destination.Route}";
+                details.Add($"{method.Label} ({target}) - {result}");
+            }
             if (!host.Allows(method))
             {
-                details.Add($"{label} · {(method.Enabled ? "Blocked by machine discovery settings" : "Disabled")}");
+                Record(method.Enabled ? "Blocked by machine discovery settings" : "Disabled");
                 continue;
             }
             try
@@ -86,12 +93,12 @@ internal static class Selector
                 var destination = await probe(method, token);
                 token.ThrowIfCancellationRequested();
                 selected ??= new(method, destination);
-                details.Add($"{label} · {destination.Ip} via {destination.Route}");
+                Record("Passed", destination);
                 if (!testAll) break;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                details.Add($"{label} · {ex.Message}");
+                Record("Failed", error: ex.Message);
             }
         }
         token.ThrowIfCancellationRequested();
@@ -100,6 +107,6 @@ internal static class Selector
             active == null ? "First available method" :
             !host.PreferPriority && host.Methods.Contains(active.Method) ? "Previous path failed" :
             $"Priority selection after {active.Method.Label}";
-        return new(selected, details.ToArray(), DateTimeOffset.Now, reason);
+        return new(selected, details.ToArray(), DateTimeOffset.Now, reason, attempts?.ToArray());
     }
 }

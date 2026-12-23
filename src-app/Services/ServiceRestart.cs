@@ -29,31 +29,52 @@ internal static class ServiceRestart
 
         try
         {
-            var status = ReadStatus(service);
-            if (status.State == State.StartPending) WaitFor(service, State.Running);
-            if (status.State is not (State.Stopped or State.StopPending) &&
-                !ControlService(service, controlStop, out _))
-                return Marshal.GetLastPInvokeError();
-            WaitFor(service, State.Stopped);
-            if (!StartServiceW(service, 0, 0)) return Marshal.GetLastPInvokeError();
-            WaitFor(service, State.Running);
-            return 0;
+            return Restart(() => ReadStatus(service),
+                () => ControlService(service, controlStop, out _) ? 0 : Marshal.GetLastPInvokeError(),
+                () => StartServiceW(service, 0, 0) ? 0 : Marshal.GetLastPInvokeError(),
+                () => Thread.Sleep(250));
         }
         catch (Win32Exception ex) { return ex.NativeErrorCode; }
     }
 
-    private static void WaitFor(ServiceHandle service, State target)
+    internal static int Restart(Func<ServiceStatus> read, Func<int> stop, Func<int> start, Action wait)
     {
+        const int acceptsStop = 1, alreadyRunning = 1056, cannotAcceptControl = 1061, notActive = 1062;
+        const int terminated = 1067, timeout = 1460;
+        var limit = TimeSpan.FromSeconds(45);
         var elapsed = Stopwatch.StartNew();
-        while (true)
+        var status = read();
+        bool stopSent = false;
+        while (status.State != State.Stopped)
         {
-            var status = ReadStatus(service);
-            if (status.State == target) return;
-            if (status.State == State.Stopped)
-                throw new Win32Exception(status.ExitCode != 0 ? status.ExitCode : 1067);
-            if (elapsed.Elapsed >= TimeSpan.FromSeconds(45)) throw new Win32Exception(1460);
-            Thread.Sleep(250);
+            if (elapsed.Elapsed >= limit) return timeout;
+            // The service can change state between the query and the control request.
+            if (!stopSent && status.State == State.Running && (status.Accepted & acceptsStop) != 0)
+            {
+                int error = stop();
+                if (error is not (0 or cannotAcceptControl or notActive)) return error;
+                stopSent = error == 0;
+            }
+            wait();
+            status = read();
         }
+
+        elapsed.Restart();
+        bool startSent = false;
+        while (status.State != State.Running)
+        {
+            if (elapsed.Elapsed >= limit) return timeout;
+            if (status.State == State.Stopped)
+            {
+                if (startSent) return status.ExitCode != 0 ? status.ExitCode : terminated;
+                int error = start();
+                if (error is not (0 or cannotAcceptControl or alreadyRunning)) return error;
+                startSent = error == 0;
+            }
+            wait();
+            status = read();
+        }
+        return 0;
     }
 
     private static ServiceStatus ReadStatus(ServiceHandle service)
@@ -63,10 +84,10 @@ internal static class ServiceRestart
         return status.Status;
     }
 
-    private enum State { Stopped = 1, StartPending, StopPending, Running }
+    internal enum State { Stopped = 1, StartPending, StopPending, Running }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct ServiceStatus
+    internal struct ServiceStatus
     {
         public int Type;
         public State State;

@@ -8,10 +8,7 @@ namespace WindowsCredSync;
 
 public partial class CredentialsWindow : Window
 {
-    private sealed record Row(Host Host, Login Login, string Choice)
-    {
-        public string Title => $"{Host.Name} · {Login.Name}";
-    }
+    private sealed record Row(Host Host, string Choice);
 
     public event Action? Applied;
     public event Action? RefreshRequested;
@@ -30,7 +27,7 @@ public partial class CredentialsWindow : Window
     internal void ShowUpdate()
     {
         var update = Updates.Available;
-        UpdateMessage.Text = update == null ? "" : $"Update available · {update.Version}  ";
+        UpdateMessage.Text = update == null ? "" : $"Update available ({update.Version})  ";
         UpdateBar.Visibility = update == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -47,14 +44,14 @@ public partial class CredentialsWindow : Window
         for (int i = 0; i < _connections.Count; i++)
         {
             var connection = _connections[i];
-            bool available = connection.Host.SmbLogin is { } smb && credentials.Get(smb.Key(connection.Name)) != null;
+            bool available = connection.Host.Credential.Smb && credentials.Get(connection.Host.CredentialKey) != null;
             if (connection.HasSmbCredential != available) _connections[i] = connection with { HasSmbCredential = available };
         }
         var rows = (from connection in _connections
                     let host = connection.Host
-                    from login in host.Logins
-                    let key = login.Key(host.Name)
-                    select new Row(host, login, credentials.Get(key)?.Username ??
+                    where host.Credential.Configured
+                    let key = host.CredentialKey
+                    select new Row(host, credentials.Get(key)?.Username ??
                         (credentials.Decided(key) ? "Skipped" : "Not provided"))).ToList();
         Rows.ItemsSource = rows;
         Empty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -82,7 +79,7 @@ public partial class CredentialsWindow : Window
         Rows.IsEnabled = ApplyButton.IsEnabled = ConfigureButton.IsEnabled =
             RefreshButton.IsEnabled = RestartButton.IsEnabled = !_busy && _run == null;
         RunButton.IsEnabled = !_busy || _run != null;
-        CopyButton.IsEnabled = _run == null && Report.Text.Length > 0;
+        CopyButton.IsEnabled = ExportButton.IsEnabled = _run == null && Report.Text.Length > 0;
     }
 
     private void About(object sender, RoutedEventArgs e) =>
@@ -99,7 +96,7 @@ public partial class CredentialsWindow : Window
         try
         {
             var row = (Row)((Button)sender).DataContext;
-            var dialog = new LoginWindow(row.Host, row.Login, UserCredentials.Read()) { Owner = this };
+            var dialog = new LoginWindow(row.Host, UserCredentials.Read()) { Owner = this };
             if (dialog.ShowDialog() == true) LoadCredentials();
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, Title); }

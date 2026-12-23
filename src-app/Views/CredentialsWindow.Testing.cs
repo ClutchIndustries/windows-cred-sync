@@ -1,10 +1,13 @@
+using System.IO;
 using System.Windows;
+using Microsoft.Win32;
 
 namespace WindowsCredSync;
 
 public partial class CredentialsWindow
 {
     private CancellationTokenSource? _run;
+    private string _reportFileName = "";
 
     private async void RunOrCancel(object sender, RoutedEventArgs e)
     {
@@ -18,41 +21,45 @@ public partial class CredentialsWindow
         _run = run;
         RunButton.Content = "Cancel test";
         UpdateActions();
-        TestStatus.Text = "Checking your connections…";
+        TestStatus.Text = "Checking connections…";
         Report.Clear();
-        Results.Clear();
-        void Log(string line) => Report.AppendText(line + Environment.NewLine);
-        void Result(string line)
-        {
-            Results.AppendText(line + Environment.NewLine);
-            Log(line);
-        }
+        var report = new ConnectionDiagnostics(Updates.Installed.ToString());
+        _reportFileName = $"Clutch-Cred-Sync-{report.Started:yyyyMMdd-HHmmss}.txt";
         try
         {
-            Log($"Clutch Cred Sync {Updates.Installed} · {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
-            var settings = SettingsStore.Read();
-            if (settings.Hosts.Count == 0)
+            report.Settings = SettingsStore.Read();
+            var hosts = report.Settings.Hosts;
+            if (hosts.Count == 0)
             {
                 TestStatus.Text = "No connections to test";
-                Result("Ask your administrator to set up connections for this computer.");
+                Report.Text = report.Format("No hosts configured");
                 return;
             }
-            TestStatus.Text = await ConnectionDiagnostics.RunAsync(settings, UserCredentials.Read(), Result, Log, run.Token);
+            var credentials = UserCredentials.Read();
+            await Task.WhenAll(hosts.Select(async host =>
+            {
+                var result = await Task.Run(() => Sync.For(host).TestAsync(host, credentials, run.Token), run.Token);
+                report.Results.Add(result.Host, result);
+                TestStatus.Text = $"Checked {report.Results.Count} of {hosts.Count} hosts";
+            }));
+            run.Token.ThrowIfCancellationRequested();
+            TestStatus.Text = $"{report.Passed} of {hosts.Count} hosts passed";
+            Report.Text = report.Format("Completed");
         }
         catch (OperationCanceledException) when (run.IsCancellationRequested)
         {
             TestStatus.Text = "Test canceled";
-            Result("Test canceled.");
+            Report.Text = report.Format("Canceled");
         }
         catch (Exception ex)
         {
             TestStatus.Text = "Could not finish testing";
-            Result("Try again or copy the report for your support team.");
-            Log(ex.Message);
+            Report.Text = report.Format("Failed", ex.Message);
         }
         finally
         {
             _run = null;
+            Report.ScrollToHome();
             RunButton.Content = "Test again";
             UpdateActions();
         }
@@ -62,5 +69,21 @@ public partial class CredentialsWindow
     {
         try { Clipboard.SetText(Report.Text); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Could not copy report"); }
+    }
+
+    private void ExportReport(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export diagnostic report",
+            FileName = _reportFileName,
+            DefaultExt = ".txt",
+            Filter = "Text files (*.txt)|*.txt"
+        };
+        try
+        {
+            if (dialog.ShowDialog(this) == true) File.WriteAllText(dialog.FileName, Report.Text);
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Could not export report"); }
     }
 }

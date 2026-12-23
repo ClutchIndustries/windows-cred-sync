@@ -50,7 +50,7 @@ internal static class WindowsNetwork
         }
     }
 
-    public static CredentialFailure? SaveCredential(Host host, Login login, UserCredential value)
+    public static CredentialFailure? SaveCredential(Host host, UserCredential value)
     {
         List<string> failures = [];
         CredentialUse failed = CredentialUse.None;
@@ -63,7 +63,7 @@ internal static class WindowsNetwork
                 CredentialBlobSize = size,
                 Persist = 2 // CRED_PERSIST_LOCAL_MACHINE, scoped to this user
             };
-            foreach (var (use, address) in login.Targets(host))
+            foreach (var (use, address) in host.Credential.Targets(host))
             {
                 credential.Type = use == CredentialUse.Generic ? 1 : 2; // Generic or domain password
                 credential.UserName = use == CredentialUse.SMB ? value.ForServer(host.Name).Username : value.Username;
@@ -72,7 +72,7 @@ internal static class WindowsNetwork
                 {
                     var error = new Win32Exception(Marshal.GetLastWin32Error());
                     failed |= use;
-                    failures.Add($"{use} · {address} · {error.Message} ({error.NativeErrorCode})");
+                    failures.Add($"{use} ({address}) - {error.Message} ({error.NativeErrorCode})");
                 }
             }
         });
@@ -80,10 +80,10 @@ internal static class WindowsNetwork
             new(failed, $"Windows Credential Manager could not save {string.Join(Environment.NewLine, failures)}.");
     }
 
-    internal static List<(string Drive, string? Error)> TestFolders(
+    internal static List<FolderTest> TestFolders(
         Host host, string name, UserCredential saved, CancellationToken token)
     {
-        List<(string Drive, string? Error)> folders = [];
+        List<FolderTest> folders = [];
         // Isolate the test from the desktop's existing connections. Creating a token
         // does not validate the password. Only the remote operation can do that.
         var account = saved.ForServer(host.Name);
@@ -113,11 +113,11 @@ internal static class WindowsNetwork
                             try
                             {
                                 CheckFolder(path);
-                                folders.Add((share.Drive, null));
+                                folders.Add(new(share.Drive, null));
                             }
                             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                             {
-                                folders.Add((share.Drive, $"{path} · {ex.Message}"));
+                                folders.Add(new(share.Drive, ex.Message));
                             }
                         }
                     }
