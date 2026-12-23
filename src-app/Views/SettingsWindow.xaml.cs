@@ -36,6 +36,7 @@ public partial class SettingsWindow : Window
     private void HostChanged(object sender, SelectionChangedEventArgs e)
     {
         Editor.Visibility = Hosts.SelectedItem == null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateDrives();
         Editor.ScrollToTop();
     }
 
@@ -75,29 +76,51 @@ public partial class SettingsWindow : Window
     private void AddLogin(object sender, RoutedEventArgs e)
     {
         var dialog = new LoginWindow(Current.Name) { Owner = this };
-        if (dialog.ShowDialog() == true) Current.Logins.Add(dialog.Result);
+        if (dialog.ShowDialog() != true) return;
+        Current.Logins.Add(dialog.Result);
+        UpdateDrives();
     }
 
     private void EditLogin(object sender, RoutedEventArgs e)
     {
         var login = (Login)((Button)sender).DataContext;
         var dialog = new LoginWindow(Current.Name, login) { Owner = this };
-        if (dialog.ShowDialog() == true) Current.Logins[Current.Logins.IndexOf(login)] = dialog.Result;
+        if (dialog.ShowDialog() != true || !CanReplace(login, dialog.Result)) return;
+        Current.Logins[Current.Logins.IndexOf(login)] = dialog.Result;
+        UpdateDrives();
     }
 
-    private void RemoveLogin(object sender, RoutedEventArgs e) =>
-        Current.Logins.Remove((Login)((Button)sender).DataContext);
+    private void RemoveLogin(object sender, RoutedEventArgs e)
+    {
+        var login = (Login)((Button)sender).DataContext;
+        if (!CanReplace(login, null)) return;
+        Current.Logins.Remove(login);
+        UpdateDrives();
+    }
+
+    private bool CanReplace(Login login, Login? replacement)
+    {
+        if (Current.Shares.Count == 0 || replacement?.Includes(CredentialUse.SMB) == true ||
+            Current.Logins.Any(l => l != login && l.Includes(CredentialUse.SMB))) return true;
+        MessageBox.Show(this, "Remove this host's drives or assign SMB to another credential first.", "SMB required");
+        return false;
+    }
+
+    private void UpdateDrives()
+    {
+        var login = Current?.SmbLogin;
+        DriveEditor.IsEnabled = login != null;
+        DriveHint.Text = login == null ? "Enable SMB on a credential to configure network drives." :
+            $@"Users must save {login.Name} to connect these drives. Enter a path such as Data\Reports.";
+    }
 
     private void AddDrive(object sender, RoutedEventArgs e)
     {
+        if (Current.SmbLogin == null) return;
         var used = _settings.Hosts.SelectMany(h => h.Shares).Select(s => s.Drive);
         var drive = Letters.Reverse().Except(used).FirstOrDefault();
         if (drive == null) MessageBox.Show(this, "All drive letters have been assigned.");
-        else
-        {
-            if (!Current.Logins.Any(l => l.Service == Service.SMB)) Current.Logins.Add(new(Service.SMB, ""));
-            Current.Shares.Add(new Share { Drive = drive });
-        }
+        else Current.Shares.Add(new Share { Drive = drive });
     }
 
     private void RemoveDrive(object sender, RoutedEventArgs e) =>

@@ -1,6 +1,6 @@
 namespace WindowsCredSync;
 
-internal sealed record ConnectionStatus(Host Host, HostResult? Result)
+internal sealed record ConnectionStatus(Host Host, HostResult? Result, bool HasSmbCredential = false)
 {
     public record Field(string Label, string Value);
 
@@ -43,24 +43,13 @@ internal sealed record ConnectionStatus(Host Host, HostResult? Result)
             yield return new("Switching", Host.PreferPriority
                 ? "Switch as soon as a higher priority method is available"
                 : "Keep the current method until it fails");
-            yield return new("Name resolution", (Host.UseHosts, Host.UseLmhosts) switch
-            {
-                (true, true) => "Managed HOSTS and LMHOSTS entries",
-                (true, false) => "Managed HOSTS entry",
-                (false, true) => "Managed LMHOSTS entry",
-                _ => Host.AllowNetBiosDiscovery ? "Windows lookup" : "DNS or HOSTS only"
-            });
-            List<string> services = [];
-            if (Host.RequireSmb || Host.Shares.Count > 0) services.Add("SMB on TCP 445");
-            if (Host.SqlInstance != "") services.Add($@"SQL {Host.Name}\{Host.SqlInstance} via SQL Browser");
-            if (Host.SqlPort != "") services.Add($"SQL on TCP {Host.SqlPort}");
-            if (services.Count > 0)
-                yield return new(Selected == null ? "Required services" : "Services reached", string.Join(" · ", services));
+            yield return new("Name resolution", Host.UseLmhosts ? "Managed LMHOSTS entry" : "Unmanaged");
             if (Host.Logins.Count > 0)
-                yield return new("Sign-ins", string.Join(" · ", Host.Logins.Select(l => l.Label)));
+                yield return new("Sign-ins", string.Join(Environment.NewLine, Host.Logins.Select(l => $"{l.Name} ({l.Description})")));
             if (Host.Shares.Count > 0)
-                yield return new("Configured drives", string.Join(Environment.NewLine,
-                    Host.Shares.Select(s => $"{s.Drive}:  →  {s.Remote(Host.Name)}")));
+                yield return new("Network drives", HasSmbCredential
+                    ? string.Join(Environment.NewLine, Host.Shares.Select(s => $"{s.Drive}:  →  {s.Remote(Host.Name)}"))
+                    : $"Disabled until you save {Host.SmbLogin?.Name} in Credentials.");
             if (Result is { Messages.Length: > 0 })
                 yield return new("Sync results", string.Join(Environment.NewLine, Result.Messages));
             if (Result is { Available: false })

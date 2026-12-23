@@ -10,44 +10,77 @@ using System.Text.RegularExpressions;
 
 namespace WindowsCredSync;
 
-[JsonConverter(typeof(ServiceConverter))]
-public enum Service { SMB = 0, RDP = 2, Windows = 3, Generic = 4 }
+[Flags]
+[JsonConverter(typeof(JsonStringEnumConverter<CredentialUse>))]
+public enum CredentialUse { None = 0, SMB = 1, RDP = 2, Windows = 4, Generic = 8 }
 
-internal sealed class ServiceConverter : JsonConverter<Service>
+public sealed record Login(string Id, string Name, CredentialUse Uses, string WindowsTarget = "", string GenericTarget = "")
 {
-    public override Service Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+    public string Key(string host) => $"{host}/{Id}";
+    public bool Includes(CredentialUse use) => Uses.HasFlag(use);
+    internal static bool ValidId(string? id) => Guid.TryParseExact(id, "N", out _) ||
+        id?.Split('/', 2) is ["SMB" or "RDP" or "Windows" or "Generic", { Length: > 0 }];
+
+    [JsonIgnore]
+    public string Description
     {
-        if (reader.TokenType == JsonTokenType.String && reader.GetString() is string name &&
-            Enum.TryParse<Service>(name, true, out var service) &&
-            name.Equals(Enum.GetName(service), StringComparison.OrdinalIgnoreCase)) return service;
-        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var id)) return (Service)id;
-        reader.Skip();
-        return (Service)(-1);
+        get
+        {
+            List<string> uses = [];
+            if (Includes(CredentialUse.SMB)) uses.Add("SMB");
+            if (Includes(CredentialUse.RDP)) uses.Add("Remote Desktop");
+            if (Includes(CredentialUse.Windows)) uses.Add($"Windows · {WindowsTarget}");
+            if (Includes(CredentialUse.Generic)) uses.Add($"Generic · {GenericTarget}");
+            return string.Join(", ", uses);
+        }
     }
 
-    public override void Write(Utf8JsonWriter writer, Service value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(value.ToString());
-}
-
-public sealed record Login(Service Service, string Target)
-{
-    internal string Label => Service switch
+    internal IEnumerable<(CredentialUse Use, string Address)> Targets(Host host)
     {
-        Service.SMB => "Shared folders",
-        Service.RDP => "Remote Desktop",
-        Service.Windows => $"Windows · {Target}",
-        _ => $"App · {Target}"
-    };
+        if (Includes(CredentialUse.SMB))
+            foreach (string name in host.Names) yield return (CredentialUse.SMB, name);
+        if (Includes(CredentialUse.RDP))
+            foreach (string name in host.Names) yield return (CredentialUse.RDP, $"TERMSRV/{name}");
+        if (Includes(CredentialUse.Windows)) yield return (CredentialUse.Windows, WindowsTarget);
+        if (Includes(CredentialUse.Generic)) yield return (CredentialUse.Generic, GenericTarget);
+    }
 
-    public string Key(string host) => $"{host}/{Service}/{Address(host)}";
-    public IEnumerable<string> Targets(Host host) =>
-        host.Names.Select(Address).Distinct(StringComparer.OrdinalIgnoreCase);
-    public string Address(string host) => Service switch
+    internal void Validate()
     {
-        Service.SMB => host,
-        Service.RDP => $"TERMSRV/{host}",
-        _ => Target
-    };
+        if (!ValidId(Id)) throw new InvalidDataException($"Invalid credential ID for {Name}.");
+        if (string.IsNullOrWhiteSpace(Name) || Name.Any(char.IsControl))
+            throw new InvalidDataException("Enter a name for each credential.");
+        const CredentialUse supported = CredentialUse.SMB | CredentialUse.RDP | CredentialUse.Windows | CredentialUse.Generic;
+        if (Uses == CredentialUse.None || (Uses & ~supported) != 0)
+            throw new InvalidDataException($"Choose at least one use for {Name}.");
+        if (Includes(CredentialUse.Windows)) ValidateTarget(WindowsTarget, 337);
+        if (Includes(CredentialUse.Generic)) ValidateTarget(GenericTarget, 32767);
+
+        void ValidateTarget(string target, int limit)
+        {
+            if (string.IsNullOrWhiteSpace(target) || target.Any(char.IsControl) || target.Contains('*') || target.Length > limit)
+                throw new InvalidDataException($"Enter an exact credential target for {Name} (up to {limit} characters, no wildcards).");
+        }
+    }
+
+    // Preserve the key used by existing users, including skipped sign-ins.
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    internal JsonElement Service { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? Target { get; init; }
+
+    internal Login? Migrate(string host)
+    {
+        if (Service.ValueKind == JsonValueKind.Undefined) return this;
+        return Service.ToString().ToUpperInvariant() switch
+        {
+            "SMB" or "0" => new($"SMB/{host}", "Shared folders", CredentialUse.SMB),
+            "RDP" or "2" => new($"RDP/TERMSRV/{host}", "Remote Desktop", CredentialUse.RDP),
+            "WINDOWS" or "3" => new($"Windows/{Target}", $"Windows · {Target}", CredentialUse.Windows, Target ?? ""),
+            "GENERIC" or "4" => new($"Generic/{Target}", $"App · {Target}", CredentialUse.Generic, GenericTarget: Target ?? ""),
+            _ => null
+        };
+    }
 }
 
 public sealed class Share
@@ -88,17 +121,34 @@ public class HostEndpoint : INotifyPropertyChanged
     }
 }
 
+// Do not silently grant local broadcast trust to a retired Windows resolver method.
+internal sealed class MethodsConverter : JsonConverter<ObservableCollection<ConnectionMethod>>
+{
+    public override ObservableCollection<ConnectionMethod> Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+    {
+        using var array = JsonDocument.ParseValue(ref reader);
+        ObservableCollection<ConnectionMethod> methods = [];
+        foreach (var item in array.RootElement.EnumerateArray())
+        {
+            if (item.TryGetProperty("Kind", out var kind) &&
+                (kind.ToString().Equals("Windows", StringComparison.OrdinalIgnoreCase) || kind.ToString() == "4")) continue;
+            methods.Add(item.Deserialize<ConnectionMethod>(options)!);
+        }
+        return methods;
+    }
+
+    public override void Write(Utf8JsonWriter writer, ObservableCollection<ConnectionMethod> methods, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, methods, options);
+}
+
 public sealed class Host : HostEndpoint, IJsonOnDeserialized, IJsonOnDeserializing
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HostEndpoint[]? Alternatives { get; set; }
+    [JsonConverter(typeof(MethodsConverter))]
     public ObservableCollection<ConnectionMethod> Methods { get; set; } = [new()];
     public bool PreferPriority { get; set; }
-    public bool UseHosts { get; set; } = true;
-    public bool UseLmhosts { get; set; }
-    public bool RequireSmb { get; set; }
-    public string SqlInstance { get; set; } = "";
-    public string SqlPort { get; set; } = "";
+    public bool UseLmhosts { get; set; } = true;
     // Snapshot the machine policy when reading settings. Changing it invalidates old pipe requests.
     internal bool AllowNetBiosDiscovery { get; set; } = true;
     internal bool Allows(ConnectionMethod method) =>
@@ -108,29 +158,29 @@ public sealed class Host : HostEndpoint, IJsonOnDeserialized, IJsonOnDeserializi
     internal IEnumerable<string> Names => Methods.Select(m => m.Lookup(Name)).Prepend(Name)
         .Distinct(StringComparer.OrdinalIgnoreCase);
     public ObservableCollection<Login> Logins { get; set; } = [];
+    internal Login? SmbLogin => Logins.FirstOrDefault(l => l.Includes(CredentialUse.SMB));
     public ObservableCollection<Share> Shares { get; set; } = [];
 
     void IJsonOnDeserializing.OnDeserializing() => Methods = null!;
 
     void IJsonOnDeserialized.OnDeserialized()
     {
-        foreach (var login in Logins.Where(l => l == null || !Enum.IsDefined(l.Service)).ToArray())
-            Logins.Remove(login);
+        Logins = [.. Logins.Select(login => login?.Migrate(Name.Trim())).OfType<Login>()];
         if (Methods != null) return;
         Methods = [];
-        UseHosts = Alternatives is { Length: > 0 };
+        UseLmhosts = false;
         PreferPriority = true;
         foreach (var old in (Alternatives ?? []).Prepend(this))
         {
             bool pinned = old.ManageLmhosts != false && !string.IsNullOrWhiteSpace(old.ExpectedIp);
             UseLmhosts |= pinned && old == this;
-            UseHosts |= pinned;
             string tunnel = old.Tunnel?.Trim() ?? "";
+            if (tunnel == "" && !pinned) continue;
             string[] ips = pinned ? old.ExpectedIp!.Split(',', StringSplitOptions.TrimEntries) : [""];
             foreach (string ip in ips)
                 Methods.Add(new()
                 {
-                    Kind = tunnel != "" ? MethodKind.WireGuard : pinned ? MethodKind.Direct : MethodKind.Windows,
+                    Kind = tunnel != "" ? MethodKind.WireGuard : MethodKind.Direct,
                     Alias = old == this ? "" : old.Name.Trim(),
                     Ip = ip, AllowedIps = pinned ? "" : old.ExpectedIp ?? "",
                     Tunnel = tunnel, StartTunnel = old.StartTunnel
@@ -170,28 +220,23 @@ public sealed class Settings : INotifyPropertyChanged
             HostEndpoint.ValidateName(host.Name);
             if (host.UseLmhosts && (host.Name.Length > 15 || host.Name.Contains('.')))
                 throw new InvalidDataException($"LMHOSTS requires a short name of up to 15 characters for {host.Name}.");
-            host.SqlInstance = host.SqlInstance.Trim();
-            host.SqlPort = host.SqlPort.Trim();
-            if (host.SqlInstance != "" && (!Regex.IsMatch(host.SqlInstance, @"^[a-zA-Z0-9_$#-]{1,16}$") || host.SqlPort != "") ||
-                host.SqlPort != "" && (!ushort.TryParse(host.SqlPort, out var port) || port == 0))
-                throw new InvalidDataException($"Enter either a SQL instance name or a TCP port from 1 to 65535 for {host.Name}.");
             foreach (var method in host.Methods) method.Validate(host.Name);
             foreach (var name in host.Names)
                 if (!names.Add(name)) throw new InvalidDataException($"{name} is used by multiple hosts.");
+            HashSet<string> ids = new(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> labels = new(StringComparer.OrdinalIgnoreCase);
             foreach (var login in host.Logins)
             {
-                string address = login.Address(host.Name);
-                if (!Enum.IsDefined(login.Service) ||
-                    string.IsNullOrWhiteSpace(address) || address.Any(char.IsControl) || address.Contains('*') ||
-                    (login.Service != Service.Generic && address.Length > 337))
-                    throw new InvalidDataException($"Check the credential for {host.Name}. Wildcards are not supported.");
-                foreach (var target in login.Targets(host))
-                    if (!targets.Add($"{login.Service == Service.Generic}/{target}"))
-                        throw new InvalidDataException($"Multiple credentials would overwrite {target}.");
+                login.Validate();
+                if (!ids.Add(login.Id) || !labels.Add(login.Name.Trim()))
+                    throw new InvalidDataException($"Each credential on {host.Name} needs a unique name and ID.");
+                foreach (var (use, address) in login.Targets(host))
+                    if (!targets.Add($"{use == CredentialUse.Generic}/{address}"))
+                        throw new InvalidDataException($"Multiple credential uses would overwrite {address}.");
             }
 
-            if (host.Shares.Count > 0 && !host.Logins.Any(l => l.Service == Service.SMB))
-                throw new InvalidDataException($"Add an SMB credential requirement for the drives on {host.Name}.");
+            if (host.Shares.Count > 0 && host.SmbLogin == null)
+                throw new InvalidDataException($"Enable SMB on a credential for the drives on {host.Name}.");
             foreach (var share in host.Shares)
             {
                 share.Drive = share.Drive.Trim().TrimEnd(':').ToUpperInvariant();

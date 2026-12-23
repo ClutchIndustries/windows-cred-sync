@@ -7,12 +7,13 @@ namespace WindowsCredSync;
 internal static class LmhostsFile
 {
     private static readonly SemaphoreSlim Writer = new(1);
+    private static readonly string FileName = Path.Combine(Environment.SystemDirectory, "drivers", "etc", "lmhosts");
 
-    internal static string Edit(string original, Host[] approved, bool netbios, string? name, string? ip)
+    internal static string Edit(string original, Host[] approved, string? name = null, string? ip = null)
     {
-        string marker = netbios ? "#PRE # WindowsCredSync" : "# WindowsCredSync";
+        const string marker = "#PRE # WindowsCredSync";
         bool Allowed(string host, string address) => approved.Any(h =>
-            (netbios ? h.UseLmhosts : h.UseHosts) && h.Name.Equals(host, StringComparison.OrdinalIgnoreCase) &&
+            h.UseLmhosts && h.Name.Equals(host, StringComparison.OrdinalIgnoreCase) &&
             h.Methods.Any(m => h.Allows(m) && (m.Ip == "" ? m.Allowed.Length == 0 || m.Allowed.Contains(address) : m.Ip == address)));
         if (ip != null && (name == null || !Allowed(name, ip) || !Lmhosts.IsAddress(ip)))
             throw new InvalidDataException("Invalid managed name or IPv4 address.");
@@ -37,7 +38,7 @@ internal static class LmhostsFile
                     }
                 }
                 else if (ip != null && columns.Skip(1).Contains(name, StringComparer.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"A manual {(netbios ? "LMHOSTS" : "HOSTS")} entry already owns {name}.");
+                    throw new InvalidDataException($"A manual LMHOSTS entry already owns {name}.");
             }
             output.Append(line);
         }
@@ -49,8 +50,6 @@ internal static class LmhostsFile
         return output.ToString();
     }
 
-    private record Change(string Path, string Before, string After, bool NetBios);
-
     internal static async Task ApplyAsync(Host? host = null, Selection? selected = null,
         CancellationToken token = default, bool clear = false)
     {
@@ -60,33 +59,20 @@ internal static class LmhostsFile
             Host[] approved = clear ? [] : SettingsStore.Read().Hosts.ToArray();
             if (host != null && !approved.Any(h => h.Name == host.Name && h.Revision == host.Revision))
                 throw new InvalidDataException("Machine settings changed during selection.");
-            List<Change> changes = [];
-            foreach (bool netbios in new[] { false, true })
-            {
-                var file = new FileInfo(Path.Combine(Environment.SystemDirectory, "drivers", "etc", netbios ? "lmhosts" : "hosts"));
-                if (file.LinkTarget != null || file.Exists && file.Length > 4 * 1024 * 1024)
-                    throw new InvalidDataException($"Cannot manage a linked or oversized {file.Name} file.");
-                // Latin-1 round-trips every byte of existing comments and entries.
-                string before = file.Exists ? Encoding.Latin1.GetString(File.ReadAllBytes(file.FullName)) : "";
-                bool manage = host != null && (netbios ? host.UseLmhosts : host.UseHosts);
-                string after = Edit(before, approved, netbios, host?.Name, manage ? selected?.Destination.Ip : null);
-                if (before != after) changes.Add(new(file.FullName, before, after, netbios));
-            }
+            var file = new FileInfo(FileName);
+            if (file.LinkTarget != null || file.Exists && file.Length > 4 * 1024 * 1024)
+                throw new InvalidDataException("Cannot manage a linked or oversized LMHOSTS file.");
+            // Latin-1 round-trips every byte of existing comments and entries.
+            string before = file.Exists ? Encoding.Latin1.GetString(File.ReadAllBytes(FileName)) : "";
+            string after = Edit(before, approved, host?.Name, host?.UseLmhosts == true ? selected?.Destination.Ip : null);
+            if (before == after) return;
             token.ThrowIfCancellationRequested();
-            Stack<Change> written = [];
-            try
-            {
-                foreach (var change in changes)
-                {
-                    Write(change.Path, change.After);
-                    written.Push(change);
-                }
-                if (written.Any(c => c.NetBios)) await ReloadAsync();
-            }
+            Write(FileName, after);
+            try { await ReloadAsync(); }
             catch
             {
-                foreach (var change in written) Write(change.Path, change.Before);
-                if (written.Any(c => c.NetBios)) await ReloadAsync();
+                Write(FileName, before);
+                await ReloadAsync();
                 throw;
             }
         }

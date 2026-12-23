@@ -1,11 +1,9 @@
 using System.Windows;
-using System.Windows.Controls;
 
 namespace WindowsCredSync;
 
 public partial class LoginWindow : Window
 {
-    private readonly string _host;
     private readonly Login? _existing;
     private readonly Host? _configuredHost;
     private readonly UserCredentials? _credentials;
@@ -15,10 +13,15 @@ public partial class LoginWindow : Window
     public LoginWindow(string host, Login? existing = null)
     {
         InitializeComponent();
-        _host = string.IsNullOrWhiteSpace(host) ? "HOST" : host.Trim();
+        if (!string.IsNullOrWhiteSpace(host)) Heading.Text = $"Credential for {host.Trim()}";
         _existing = existing;
-        Kind.ItemsSource = Enum.GetValues<Service>();
-        Kind.SelectedItem = existing?.Service ?? Service.SMB;
+        LoginName.Text = existing?.Name ?? "";
+        Smb.IsChecked = existing?.Includes(CredentialUse.SMB) ?? false;
+        Rdp.IsChecked = existing?.Includes(CredentialUse.RDP) ?? false;
+        WindowsUse.IsChecked = existing?.Includes(CredentialUse.Windows) ?? false;
+        Generic.IsChecked = existing?.Includes(CredentialUse.Generic) ?? false;
+        WindowsTarget.Text = existing?.WindowsTarget ?? "";
+        GenericTarget.Text = existing?.GenericTarget ?? "";
     }
 
     internal LoginWindow(Host host, Login login, UserCredentials credentials) : this(host.Name, login)
@@ -29,12 +32,9 @@ public partial class LoginWindow : Window
         Title = "Clutch Cred Sync";
         Heading.Text = $"Sign in to {host.Name}";
         RequirementEditor.Visibility = Visibility.Collapsed;
-        ManagedTarget.Text = login.Label;
-        ManagedHint.Text = login.Service switch
-        {
-            Service.SMB => $"Enter your user name for {host.Name}. If you skip, we won't connect its shared drives.",
-            _ => "Use the account your administrator gave you for this connection."
-        };
+        ManagedTarget.Text = login.Name;
+        ManagedHint.Text = $"Used for {login.Description}." +
+            (login.Includes(CredentialUse.SMB) && host.Shares.Count > 0 ? " Skipping disables this host’s drives." : "");
         Secret.Visibility = SkipButton.Visibility = Visibility.Visible;
         DoneButton.Content = "Save";
         User.Text = _saved?.Username ?? "";
@@ -51,22 +51,6 @@ public partial class LoginWindow : Window
             DialogResult = true;
         }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Could not save your choice"); }
-    }
-
-    private void ServiceChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (Kind.SelectedItem is not Service service) return;
-        TargetPanel.Visibility = service is Service.Windows or Service.Generic
-            ? Visibility.Visible : Visibility.Collapsed;
-        TargetLabel.Text = "Credential Manager target";
-        Target.Text = service == _existing?.Service ? _existing.Target : "";
-        Hint.Text = service switch
-        {
-            Service.SMB => $"Windows network credential for {_host}. Used to map this host’s drives.",
-            Service.RDP => $"Remote Desktop credential for TERMSRV/{_host}.",
-            Service.Windows => "Enter the exact Windows network target, such as a server alias.",
-            _ => "Enter the exact target your application uses to read generic credentials."
-        };
     }
 
     private void Done(object sender, RoutedEventArgs e)
@@ -87,11 +71,15 @@ public partial class LoginWindow : Window
                 DialogResult = true;
                 return;
             }
-            var service = (Service)Kind.SelectedItem;
-            string target = Target.Text.Trim();
-            if (TargetPanel.Visibility == Visibility.Visible && target.Length == 0)
-                throw new ArgumentException("Enter a credential target.");
-            Result = new Login(service, target);
+            var uses = CredentialUse.None;
+            if (Smb.IsChecked == true) uses |= CredentialUse.SMB;
+            if (Rdp.IsChecked == true) uses |= CredentialUse.RDP;
+            if (WindowsUse.IsChecked == true) uses |= CredentialUse.Windows;
+            if (Generic.IsChecked == true) uses |= CredentialUse.Generic;
+            Result = new Login(_existing?.Id ?? Guid.NewGuid().ToString("N"), LoginName.Text.Trim(), uses,
+                WindowsUse.IsChecked == true ? WindowsTarget.Text.Trim() : "",
+                Generic.IsChecked == true ? GenericTarget.Text.Trim() : "");
+            Result.Validate();
             DialogResult = true;
         }
         catch (Exception ex)

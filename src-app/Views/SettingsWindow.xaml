@@ -14,11 +14,10 @@
                     <Button DockPanel.Dock="Right" Content="Down" Click="MoveMethod" Tag="1" Margin="6,0"/>
                     <Button DockPanel.Dock="Right" Content="Up" Click="MoveMethod" Tag="-1" Margin="6,0,0,0"/>
                     <ComboBox x:Name="Kind" SelectedValuePath="Tag" SelectedValue="{Binding Kind}">
+                        <ComboBoxItem Content="Local NetBIOS Resolution" Tag="{x:Static local:MethodKind.NetBios}"/>
                         <ComboBoxItem Content="Cloudflare WARP" Tag="{x:Static local:MethodKind.Warp}"/>
                         <ComboBoxItem Content="WireGuard" Tag="{x:Static local:MethodKind.WireGuard}"/>
                         <ComboBoxItem Content="Direct IP · ping" Tag="{x:Static local:MethodKind.Direct}"/>
-                        <ComboBoxItem Content="Local NetBIOS" Tag="{x:Static local:MethodKind.NetBios}"/>
-                        <ComboBoxItem Content="Windows lookup" Tag="{x:Static local:MethodKind.Windows}"/>
                     </ComboBox>
                 </DockPanel>
                 <StackPanel x:Name="WireGuard" Visibility="Collapsed">
@@ -52,10 +51,6 @@
                     <Setter TargetName="Address" Property="Visibility" Value="Collapsed"/>
                     <Setter TargetName="Trust" Property="Text" Value="Trust local NetBIOS replies for the short name, including on unfamiliar networks."/>
                 </Trigger>
-                <Trigger SourceName="Kind" Property="SelectedValue" Value="{x:Static local:MethodKind.Windows}">
-                    <Setter TargetName="Address" Property="Visibility" Value="Collapsed"/>
-                    <Setter TargetName="Trust" Property="Text" Value="Trust Windows resolution. With managed entries, look up DNS independently of overrides."/>
-                </Trigger>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
                         <Condition Binding="{Binding SelectedValue, ElementName=Kind}" Value="{x:Static local:MethodKind.NetBios}"/>
@@ -77,7 +72,7 @@
                 <StackPanel>
                     <CheckBox Content="Start at Windows sign-in" IsChecked="{Binding StartAtLogon}"/>
                     <CheckBox Content="Allow local NetBIOS discovery for all hosts" IsChecked="{Binding AllowNetBiosDiscovery}" Margin="0,6,0,0"
-                              ToolTip="Clear to skip Local NetBIOS during sync and tests, and use only DNS or HOSTS for name checks. This does not change Windows network settings."/>
+                              ToolTip="Clear to skip Local NetBIOS Resolution during sync and tests, and use only DNS or HOSTS for name checks. This does not change Windows network settings."/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -133,8 +128,7 @@
                             </DockPanel>
                             <TextBlock Text="Computer name used by applications and drives" Margin="0,0,0,4"/>
                             <TextBox x:Name="PrimaryConnection" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="253"/>
-                            <CheckBox Content="Manage HOSTS for this name" IsChecked="{Binding UseHosts}" Margin="0,10,0,6"/>
-                            <CheckBox Content="Manage LMHOSTS for this NetBIOS short name" IsChecked="{Binding UseLmhosts}"/>
+                            <CheckBox Content="Manage LMHOSTS for this NetBIOS short name" IsChecked="{Binding UseLmhosts}" Margin="0,10,0,0"/>
                             <TextBlock Text="Connection priority" Style="{StaticResource Heading}" Margin="0,18,0,0"/>
                             <TextBlock Style="{StaticResource Hint}" Text="Try enabled methods from top to bottom. Hold the current connection until it fails unless you choose immediate switching."/>
                             <CheckBox Content="Switch immediately when a higher priority method is available" IsChecked="{Binding PreferPriority}"/>
@@ -144,28 +138,11 @@
                     </Border>
                     <Border Style="{StaticResource Card}">
                         <StackPanel>
-                            <TextBlock Text="Required services" Style="{StaticResource Heading}"/>
-                            <CheckBox Content="Require SMB even without mapped drives" IsChecked="{Binding RequireSmb}" Margin="0,8,0,0"/>
-                            <TextBlock Style="{StaticResource Hint}" Text="Drives always require SMB. For SQL, enter the instance name alone (such as SQLEXPRESS) or the fixed TCP port your application uses. Leave both blank to skip SQL."/>
-                            <UniformGrid Columns="2">
-                                <StackPanel Margin="0,0,6,0">
-                                    <TextBlock Text="SQL instance" Margin="0,0,0,3"/>
-                                    <TextBox Text="{Binding SqlInstance, UpdateSourceTrigger=PropertyChanged}" MaxLength="16"/>
-                                </StackPanel>
-                                <StackPanel Margin="6,0,0,0">
-                                    <TextBlock Text="SQL TCP port" Margin="0,0,0,3"/>
-                                    <TextBox Text="{Binding SqlPort, UpdateSourceTrigger=PropertyChanged}" MaxLength="5"/>
-                                </StackPanel>
-                            </UniformGrid>
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="+  Credential" Click="AddLogin"/>
                                 <TextBlock Text="Credentials" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <TextBlock Style="{StaticResource Hint}" Text="Choose which credentials users are asked for. Skipping SMB also skips this host's drives."/>
+                            <TextBlock Style="{StaticResource Hint}" Text="Name each sign-in and choose where to use it. Users enter one password per sign-in."/>
                             <ItemsControl ItemsSource="{Binding Logins}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -173,9 +150,8 @@
                                             <Button DockPanel.Dock="Right" Content="Remove" Click="RemoveLogin"/>
                                             <Button DockPanel.Dock="Right" Content="Edit" Click="EditLogin" Margin="8,0"/>
                                             <StackPanel>
-                                                <TextBlock FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
-                                                    <Run Text="{Binding Service, Mode=OneWay}"/>  <Run Text="{Binding Target, Mode=OneWay}"/>
-                                                </TextBlock>
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding Description}" Style="{StaticResource Hint}"/>
                                             </StackPanel>
                                         </DockPanel>
                                     </DataTemplate>
@@ -183,13 +159,13 @@
                             </ItemsControl>
                         </StackPanel>
                     </Border>
-                    <Border Style="{StaticResource Card}">
+                    <Border x:Name="DriveEditor" Style="{StaticResource Card}" IsEnabled="False">
                         <StackPanel>
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Content="+  Drive" Click="AddDrive"/>
                                 <TextBlock Text="Network drives" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <TextBlock Style="{StaticResource Hint}" Text="Choose a letter and enter a share or subfolder, for example Data\Reports."/>
+                            <TextBlock x:Name="DriveHint" Style="{StaticResource Hint}"/>
                             <ItemsControl ItemsSource="{Binding Shares}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>

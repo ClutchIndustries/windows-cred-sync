@@ -10,7 +10,7 @@ public partial class CredentialsWindow : Window
 {
     private sealed record Row(Host Host, Login Login, string Choice)
     {
-        public string Title => $"{Host.Name} · {Login.Label}";
+        public string Title => $"{Host.Name} · {Login.Name}";
     }
 
     public event Action? Applied;
@@ -44,6 +44,12 @@ public partial class CredentialsWindow : Window
     private void LoadCredentials()
     {
         var credentials = UserCredentials.Read();
+        for (int i = 0; i < _connections.Count; i++)
+        {
+            var connection = _connections[i];
+            bool available = connection.Host.SmbLogin is { } smb && credentials.Get(smb.Key(connection.Name)) != null;
+            if (connection.HasSmbCredential != available) _connections[i] = connection with { HasSmbCredential = available };
+        }
         var rows = (from connection in _connections
                     let host = connection.Host
                     from login in host.Logins

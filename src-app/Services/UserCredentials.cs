@@ -4,6 +4,8 @@ using System.Text.Json;
 
 namespace WindowsCredSync;
 
+internal sealed record CredentialFailure(CredentialUse Uses, string Message);
+
 internal sealed record UserCredential(string Username, byte[] ProtectedPassword)
 {
     // A bare network user is a local account on the primary server, even through a VPN alias.
@@ -21,11 +23,13 @@ internal sealed class UserCredentials
     // A missing key still needs a decision. A saved null is an explicit skip.
     private readonly Dictionary<string, UserCredential?> _values;
     // The sign-in prompts and the following sync share one snapshot.
-    private readonly Dictionary<string, UserCredential> _justWritten = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _justWritten = new(StringComparer.OrdinalIgnoreCase);
     internal UserCredentials(Dictionary<string, UserCredential?> values) =>
         _values = new(values, StringComparer.OrdinalIgnoreCase);
     public bool Decided(string key) => _values.ContainsKey(key);
-    public UserCredential? Get(string key) => _values.GetValueOrDefault(key);
+    public UserCredential? Get(string key) =>
+        _values.GetValueOrDefault(key) is { ProtectedPassword.Length: > 0 } value && !string.IsNullOrWhiteSpace(value.Username)
+            ? value : null;
 
     public static UserCredentials Read()
     {
@@ -37,17 +41,17 @@ internal sealed class UserCredentials
             var values = JsonSerializer.Deserialize<Dictionary<string, UserCredential?>>(json)
                 ?? throw new InvalidDataException("Empty configuration.");
             foreach (var key in values.Keys.ToArray())
-                if (key.Split('/', 3) is not [_, var service, _] || !Enum.IsDefined(typeof(Service), service))
+                if (key.Split('/', 2) is not [_, var id] || !Login.ValidId(id))
                     values.Remove(key);
             return new(values);
         }
         finally { CryptographicOperations.ZeroMemory(json); }
     }
 
-    public UserCredential? RefreshWindows(Host host, Login login)
+    public CredentialFailure? RefreshWindows(Host host, Login login)
     {
         string key = login.Key(host.Name);
-        if (_justWritten.TryGetValue(key, out var written)) return written;
+        if (_justWritten.Contains(key)) return null;
         return Get(key) is { } value ? WindowsNetwork.SaveCredential(host, login, value) : null;
     }
 
@@ -72,7 +76,11 @@ internal sealed class UserCredentials
         _justWritten.Remove(key);
         if (value != null)
         {
-            try { _justWritten[key] = WindowsNetwork.SaveCredential(host, login, value); }
+            try
+            {
+                if (WindowsNetwork.SaveCredential(host, login, value) is { } failure) return failure.Message;
+                _justWritten.Add(key);
+            }
             catch (Exception ex) { return ex.Message; }
         }
         return null;

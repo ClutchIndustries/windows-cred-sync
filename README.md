@@ -5,10 +5,10 @@ Clutch Cred Sync keeps a stable computer name for applications and mapped drives
 ## Install and configure
 
 1. Before updating, close **Admin settings**, then right-click the icon near the clock and choose **Quit**. Run the x64 MSI from [GitHub Releases](https://github.com/clutchindustries/windows-cred-sync/releases), choose **Install** and approve installation of the app and Windows service. Select **Finish** to open settings.
-2. In **Admin settings**, enter the computer name applications use. Keep it stable to retain saved sign-ins and skips. Enable **Manage HOSTS** to point that name at the selected IPv4 address. Enable **Manage LMHOSTS** for NetBIOS short names if needed.
+2. In **Admin settings**, enter the NetBIOS name applications use (up to 15 characters, no dots). **Manage LMHOSTS** pins that name to the selected IPv4 address. Keep the computer name stable to retain saved sign-ins and skips.
 3. Add methods and use **Up** and **Down** to set priority. Leave **Switch immediately** unchecked to hold a working connection until it fails. Check it to switch on the first successful check of a higher priority method. Both policies try enabled methods in order when disconnected.
-4. Choose required services. Drives require SMB. For `SERVER\SQLEXPRESS`, enter `SQLEXPRESS` to check [SQL Browser](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/sql-server-browser-service-database-engine-and-ssas) and the TCP port it returns. Use a fixed port only when the application specifies one. Existing database sessions may need to reconnect.
-5. Add credential requirements and drives. Enter paths relative to the server, such as `Data\Reports`. Adding a drive requires SMB credentials. Choose **Save for all users**, then **Apply** in the user window.
+4. Give each credential a name users will recognize. Select all uses that share the same user name and password. For Windows and Generic credentials, enter the exact targets. Edit an existing credential to retain saved sign-ins when renaming it.
+5. Enable **SMB** on one credential to configure **Network drives**. Enter paths relative to the server, such as `Data\Reports`. Choose **Save for all users**, then **Apply** in the user window.
 
 ### Choosing methods
 
@@ -17,26 +17,25 @@ Clutch Cred Sync keeps a stable computer name for applications and mapped drives
 | Cloudflare WARP | Windows routes the destination through the connected [CloudflareWARP adapter](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/device-ips/). Configure private routing in Cloudflare. |
 | WireGuard | Windows routes the destination through the named WireGuard adapter. Optionally allow the machine service to start the [installed tunnel service](https://github.com/WireGuard/wireguard-windows/blob/master/docs/enterprise.md). |
 | Direct IP | A device answers ICMP ping at the configured address. |
-| Local NetBIOS | A local broadcast resolves the short name independently of managed entries. |
-| Windows lookup | Windows resolves the name. When managing entries, Sync queries DNS without using its own overrides. |
+| Local NetBIOS Resolution | A local broadcast resolves the short name independently of the LMHOSTS pin. |
 
 Enter a tunnel's destination IP or leave it blank for name lookup. An alternative name can supply the lookup and credential target while drives use the primary name. Optional address restrictions apply to every answer. Windows must route traffic unambiguously. Changing a name entry cannot select a different interface for the same IP.
 
-Direct IP and local lookups can select an unrelated device on another network with the same address or name. Enable only the methods you trust. Required service checks apply to every method and establish reachability only.
+Direct IP and local lookups can select an unrelated device on another network with the same address or name. Enable only the methods you trust.
 
-To block local discovery across all hosts, clear **Allow local NetBIOS discovery for all hosts** in **Admin settings** and save. Sync and diagnostics skip Local NetBIOS and use DNS or HOSTS for name checks. Saved method priorities and LMHOSTS management remain intact. This setting only controls Sync's lookups. Windows SMB and other applications can resolve names independently.
+To block local discovery across all hosts, clear **Allow local NetBIOS discovery for all hosts** in **Admin settings** and save. Sync and diagnostics skip **Local NetBIOS Resolution** and use DNS or HOSTS for name checks. Sync never edits HOSTS. Windows SMB and other applications can resolve names independently.
 
 For a WARP-only test, leave only **Cloudflare WARP** enabled on the host. With WARP disconnected, the host should show **Unavailable**.
 
 ## Sign in and sync
 
-Run the tray app as the signed-in user. Each new sign-in prompts for **Save** or **Skip**. Both choices are remembered. Click the icon near the clock and open **Credentials** to change a sign-in. Choose **Apply** to reconnect drives and return to **Status**. Skipping shared folders or failing to save that sign-in skips the associated drives.
+Run the tray app as the signed-in user. Each named credential prompts once for **Save** or **Skip**. Both choices apply to all its uses. Click the icon near the clock and open **Credentials** to change a sign-in. Choose **Apply** to reconnect drives and return to **Status**. Drives stay disabled until you save the credential marked SMB for that host.
 
 **Save** immediately updates [Windows Credential Manager](https://learn.microsoft.com/windows/win32/api/wincred/nf-wincred-credwritew) for your account, even offline. SMB and RDP entries cover each configured server name. Windows and Generic entries use the exact configured target. **Skip** leaves existing Windows entries untouched. Sign-in and **Apply** refresh saved entries before connection checks.
 
 To open `\\server\share` directly in Explorer, save an SMB credential for that server name. A bare SMB user name uses the primary server's local account. Enter `DOMAIN\user` or a user principal name for a domain account.
 
-Keep the tray app running for automatic checks on network changes and resume. Open **Status** to see the active method, destination, service checks and configured drives for each host. **Refresh connections** requests an immediate check. If no method qualifies, Sync reports **Unavailable**, removes its overrides and pauses drive operations until recovery. Other applications can still resolve names independently. Sync leaves working drives at the correct location, unrelated drives and open files alone. New drives last for the session.
+Keep the tray app running for automatic checks on network changes and resume. Open **Status** to see the active method, destination and configured drives for each host. **Refresh connections** requests an immediate check. If no method qualifies, Sync reports **Unavailable**, removes its LMHOSTS pin and pauses drive operations until recovery. Sync leaves working drives at the correct location, unrelated drives and open files alone. New drives last for the session.
 
 ## Test connections
 
@@ -44,7 +43,7 @@ Open **Testing** and choose **Test connections** to check enabled methods withou
 
 ## Storage and maintenance
 
-The tray app and service read machine settings from `%ProgramData%\ClutchFrontier\WindowsCredSync\settings.json`. The service coordinates selection across sessions, preserves manual HOSTS and LMHOSTS entries and reports conflicts.
+The tray app and service read machine settings from `%ProgramData%\ClutchFrontier\WindowsCredSync\settings.json`. The service coordinates selection across sessions, preserves manual LMHOSTS entries and reports conflicts.
 
 Credentials and skips are stored in `%APPDATA%\ClutchFrontier\WindowsCredSync\credentials.dat` with [current-user DPAPI](https://learn.microsoft.com/dotnet/api/system.security.cryptography.protecteddata). Keep access to the original Windows profile.
 

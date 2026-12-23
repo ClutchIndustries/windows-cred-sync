@@ -82,7 +82,7 @@ internal static class Routes
                     throw new IOException($"Expected {name} to resolve to {string.Join(", ", expected)}. Windows returned {string.Join(", ", addresses.AsEnumerable())}.");
             }
             catch (Win32Exception) when (afterWrite && attempt < 3) { }
-            // Give the Windows resolver a chance to observe a just-replaced HOSTS file.
+            // Allow time for the NetBIOS cache reload to become visible.
             await Task.Delay(200 << attempt, token);
         }
     }

@@ -50,34 +50,34 @@ internal static class WindowsNetwork
         }
     }
 
-    public static UserCredential SaveCredential(Host host, Login login, UserCredential value)
+    public static CredentialFailure? SaveCredential(Host host, Login login, UserCredential value)
     {
-        if (login.Service == Service.SMB) value = value.ForServer(host.Name);
+        List<string> failures = [];
+        CredentialUse failed = CredentialUse.None;
         WithPassword(value, (password, size) =>
         {
             // Explorer looks up the server portion of a UNC path, independent of the share or drive.
             Credential credential = new()
             {
-                Type = login.Service == Service.Generic ? 1 : 2, // Generic or domain password
-                UserName = value.Username,
                 CredentialBlob = password,
                 CredentialBlobSize = size,
                 Persist = 2 // CRED_PERSIST_LOCAL_MACHINE, scoped to this user
             };
-            List<string> failures = [];
-            foreach (var target in login.Targets(host))
+            foreach (var (use, address) in login.Targets(host))
             {
-                credential.TargetName = target;
+                credential.Type = use == CredentialUse.Generic ? 1 : 2; // Generic or domain password
+                credential.UserName = use == CredentialUse.SMB ? value.ForServer(host.Name).Username : value.Username;
+                credential.TargetName = address;
                 if (!CredWriteW(ref credential, 0))
                 {
                     var error = new Win32Exception(Marshal.GetLastWin32Error());
-                    failures.Add($"{target} · {error.Message} ({error.NativeErrorCode})");
+                    failed |= use;
+                    failures.Add($"{use} · {address} · {error.Message} ({error.NativeErrorCode})");
                 }
             }
-            if (failures.Count > 0)
-                throw new IOException($"Windows Credential Manager could not save {string.Join(Environment.NewLine, failures)}.");
         });
-        return value;
+        return failures.Count == 0 ? null :
+            new(failed, $"Windows Credential Manager could not save {string.Join(Environment.NewLine, failures)}.");
     }
 
     internal static List<(string Drive, string? Error)> TestFolders(

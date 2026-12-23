@@ -14,7 +14,7 @@ internal sealed class Sync
     internal static Sync For(Host host) => Hosts.GetOrAdd(host.Name, _ => new());
     private readonly SemaphoreSlim _gate = new(1);
     private UserCredential? _rejected;
-    private readonly Dictionary<Service, string> _saveFailures = [];
+    private readonly Dictionary<string, CredentialFailure> _saveFailures = [];
 
     internal static bool AuthenticationFailed(Exception ex) =>
         (ex is Win32Exception error ? error.NativeErrorCode : ex.HResult & 0xffff)
@@ -29,8 +29,11 @@ internal sealed class Sync
             _saveFailures.Clear();
             foreach (var login in host.Logins)
             {
-                try { credentials.RefreshWindows(host, login); }
-                catch (Exception ex) { _saveFailures[login.Service] = $"{login.Label} · {ex.Message}"; }
+                try
+                {
+                    if (credentials.RefreshWindows(host, login) is { } failure) _saveFailures[login.Id] = failure;
+                }
+                catch (Exception ex) { _saveFailures[login.Id] = new(login.Uses, ex.Message); }
             }
         }
         finally { _gate.Release(); }
@@ -43,17 +46,24 @@ internal sealed class Sync
         {
             var check = await LmhostsClient.CheckAsync(host, test, token);
             List<string> lines = [];
-            if (!test) lines.AddRange(_saveFailures.Values);
-            bool success = test || _saveFailures.Count == 0;
+            if (!test)
+                foreach (var entry in host.Logins)
+                    if (_saveFailures.TryGetValue(entry.Id, out var failure)) lines.Add($"{entry.Name} · {failure.Message}");
+            bool success = lines.Count == 0;
             HostResult Report() => new(check, success && check.Selected != null, lines.ToArray());
             if (check.Selected == null) return Report();
             await Routes.VerifyNameAsync(host, check.Selected, token);
-            var login = host.Logins.SingleOrDefault(l => l.Service == Service.SMB);
-            if (login == null || !test && (host.Shares.Count == 0 || _saveFailures.ContainsKey(Service.SMB))) return Report();
+            var login = host.SmbLogin;
+            if (login == null || !test && host.Shares.Count == 0) return Report();
+            if (!test && _saveFailures.TryGetValue(login.Id, out var failed) && failed.Uses.HasFlag(CredentialUse.SMB))
+            {
+                lines.Add($"Drives disabled. Choose Apply to retry saving {login.Name}.");
+                return Report();
+            }
             string key = login.Key(host.Name);
             if (credentials.Get(key) is not { } saved)
             {
-                lines.Add(credentials.Decided(key) ? "Shared folders skipped." : "Save a sign-in for shared folders.");
+                lines.Add(credentials.Decided(key) ? $"{login.Name} skipped." : $"Save {login.Name} in Credentials.");
                 return Report();
             }
             if (!test && _rejected != null && _rejected.Username == saved.Username &&

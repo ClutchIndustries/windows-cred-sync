@@ -148,7 +148,7 @@ internal static class Program
                 {
                     var choice = new Selection(method, destination);
                     await LmhostsFile.ApplyAsync(host, choice, cancellation);
-                    await Routes.VerifyNameAsync(host, choice, cancellation, host.UseHosts || host.UseLmhosts);
+                    await Routes.VerifyNameAsync(host, choice, cancellation, host.UseLmhosts);
                     CheckCurrent();
                 }
                 return destination;

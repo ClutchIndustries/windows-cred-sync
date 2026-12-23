@@ -5,11 +5,11 @@ using System.Text.RegularExpressions;
 namespace WindowsCredSync;
 
 [JsonConverter(typeof(JsonStringEnumConverter<MethodKind>))]
-public enum MethodKind { Warp, WireGuard, Direct, NetBios, Windows }
+public enum MethodKind { Warp, WireGuard, Direct, NetBios }
 
 public sealed record ConnectionMethod
 {
-    public MethodKind Kind { get; set; } = MethodKind.Warp;
+    public MethodKind Kind { get; set; } = MethodKind.NetBios;
     public bool Enabled { get; set; } = true;
     public string Ip { get; set; } = "";
     public string Alias { get; set; } = "";
@@ -24,8 +24,8 @@ public sealed record ConnectionMethod
         MethodKind.Warp => "Cloudflare WARP",
         MethodKind.WireGuard => $"WireGuard {Tunnel}",
         MethodKind.Direct => "Direct IP",
-        MethodKind.NetBios => "Local NetBIOS",
-        _ => "Windows lookup"
+        MethodKind.NetBios => "Local NetBIOS Resolution",
+        _ => throw new InvalidDataException("Unknown connection method.")
     };
 
     internal void Validate(string name)
@@ -40,7 +40,7 @@ public sealed record ConnectionMethod
             throw new InvalidDataException($"Enter a short NetBIOS name of up to 15 characters for {name}.");
         if (Kind == MethodKind.WireGuard && !Regex.IsMatch(Tunnel, @"^[a-zA-Z0-9_=+.-]{1,32}$"))
             throw new InvalidDataException($"Check the WireGuard tunnel name for {name}.");
-        if (Kind is MethodKind.NetBios or MethodKind.Windows) Ip = "";
+        if (Kind == MethodKind.NetBios) Ip = "";
         if (Ip == "" && Kind == MethodKind.Direct || Ip != "" && !Lmhosts.IsAddress(Ip) ||
             Allowed.Any(ip => !Lmhosts.IsAddress(ip)) || Ip != "" && Allowed.Length > 0 && !Allowed.Contains(Ip))
             throw new InvalidDataException($"Check the IPv4 addresses for {name} · {Label}.");

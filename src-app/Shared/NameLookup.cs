@@ -8,23 +8,23 @@ namespace WindowsCredSync;
 internal static class NameLookup
 {
     // Both candidate discovery and final name verification must honor the discovery policy.
-    // Only candidate discovery should look past the app's own HOSTS entries.
-    internal static Task<IPAddress[]> ResolveAsync(Host host, string name, CancellationToken token, bool ignoreOverrides = false)
+    // Tunnel discovery must not reuse the current LMHOSTS pin.
+    internal static Task<IPAddress[]> ResolveAsync(Host host, string name, CancellationToken token, bool ignorePin = false)
     {
-        var lookup = host.AllowNetBiosDiscovery && !ignoreOverrides
+        var lookup = host.AllowNetBiosDiscovery && !ignorePin
             ? Dns.GetHostAddressesAsync(name, token)
-            : Task.Run(() => DnsAddresses(name, ignoreOverrides, host.AllowNetBiosDiscovery), token);
+            : Task.Run(() => DnsAddresses(name, ignorePin, host.AllowNetBiosDiscovery), token);
         return lookup.WaitAsync(TimeSpan.FromSeconds(5), token);
     }
 
-    private static IPAddress[] DnsAddresses(string name, bool ignoreOverrides, bool allowDiscovery)
+    private static IPAddress[] DnsAddresses(string name, bool ignorePin, bool allowDiscovery)
     {
-        const int bypassCache = 8, noHostsFile = 64, noNetbt = 128, noMulticast = 0x800;
-        int flags = bypassCache | noNetbt | (allowDiscovery ? 0 : noMulticast) | (ignoreOverrides ? noHostsFile : 0);
+        const int bypassCache = 8, noNetbt = 128, noMulticast = 0x800;
+        int flags = bypassCache | noNetbt | (allowDiscovery ? 0 : noMulticast);
         List<IPAddress> addresses = [];
         Query(1);
         // An extra IPv6 answer would let Windows use an unverified destination.
-        if (!ignoreOverrides) Query(28);
+        if (!ignorePin) Query(28);
         return addresses.Distinct().ToArray();
 
         void Query(ushort type)

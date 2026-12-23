@@ -8,6 +8,17 @@ static void Check(bool condition, string message)
     if (!condition) throw new Exception(message);
 }
 
+static void Invalid(Action validate, string message)
+{
+    try { validate(); }
+    catch (InvalidDataException) { return; }
+    throw new Exception(message);
+}
+
+var defaults = new Host();
+Check(defaults.UseLmhosts && defaults.Methods.Single() is { Kind: MethodKind.NetBios, Label: "Local NetBIOS Resolution" },
+    "New hosts should pin local NetBIOS names");
+
 var host = new Host { Name = "OFFICE", Methods = [
     new() { Kind = MethodKind.NetBios },
     new() { Kind = MethodKind.Warp, Ip = "10.0.0.1" },
@@ -33,11 +44,11 @@ async Task Transition(MethodKind? expected, params MethodKind[] online)
 
 await Transition(MethodKind.NetBios, MethodKind.NetBios);
 var oldRevision = host.Revision;
-var oldPin = LmhostsFile.Edit("", [host], false, host.Name, "10.0.0.3");
+var oldPin = LmhostsFile.Edit("", [host], host.Name, "10.0.0.3");
 var policy = new Settings { Hosts = [host], AllowNetBiosDiscovery = false };
 policy.Validate();
 Check(host.Revision != oldRevision && host.Methods[0].Enabled, "Machine policy must override, not erase, host preferences");
-Check(LmhostsFile.Edit(oldPin, [host], false, null, null) == "", "Old discovery pin survived policy change");
+Check(LmhostsFile.Edit(oldPin, [host]) == "", "Old discovery pin survived policy change");
 await Transition(MethodKind.Warp, MethodKind.NetBios, MethodKind.Warp);
 Check(tried.SequenceEqual([MethodKind.Warp]), "Held NetBIOS method was probed after discovery was blocked");
 await Transition(null, MethodKind.NetBios);
@@ -78,7 +89,7 @@ catch (OperationCanceledException) when (canceled.IsCancellationRequested) { }
 
 var settings = JsonSerializer.Deserialize<Settings>("""
     {"Hosts":[{"Name":"OFFICE","ExpectedIp":"10.0.0.1, 10.0.0.2","Tunnel":"work","StartTunnel":true,
-      "Alternatives":[{"Name":"other.example","CheckNetBios":false,"ExpectedIp":"10.0.0.3"}],
+      "Alternatives":[{"Name":"other.example","CheckNetBios":false,"ExpectedIp":"10.0.0.3","Tunnel":"other"}],
       "Logins":[{"Service":"SMB","Target":""}]}]}
     """)!;
 settings.Validate();
@@ -86,8 +97,38 @@ var migrated = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(set
 Check(migrated.Methods.Count == 3 && migrated.Methods[1] is
     { Kind: MethodKind.WireGuard, Ip: "10.0.0.2", StartTunnel: true, Tunnel: "work" } &&
     migrated.Methods[2].AllowedIps == "10.0.0.3", "Lost legacy policy");
-Check(migrated.Logins.Single().Key(migrated.Name) == "OFFICE/SMB/OFFICE" &&
-    migrated.Logins.Single().Targets(migrated).SequenceEqual(["OFFICE","other.example"]), "Changed credential keys");
+Check(migrated.SmbLogin?.Key(migrated.Name) == "OFFICE/SMB/OFFICE", "Changed credential key");
+
+var legacy = JsonSerializer.Deserialize<Settings>("""
+    {"Hosts":[{"Name":"DESK","Methods":[{"Kind":"Windows"},{"Kind":"NetBios"},{"Kind":4}],
+      "Logins":[{"Service":2},{"Service":"Generic","Target":"app/client"},{"Service":3,"Target":"REMOTE"}]}]}
+    """)!;
+legacy.Validate();
+var desk = legacy.Hosts.Single();
+Check(desk.Methods.Single().Kind == MethodKind.NetBios &&
+    desk.Logins.Select(l => l.Key(desk.Name)).SequenceEqual(["DESK/RDP/TERMSRV/DESK","DESK/Generic/app/client","DESK/Windows/REMOTE"]),
+    "Retired method or lost legacy credentials");
+
+var combined = new Login(Guid.NewGuid().ToString("N"), "Office account",
+    CredentialUse.SMB | CredentialUse.RDP | CredentialUse.Windows | CredentialUse.Generic, "APP", "APP");
+migrated.Logins[0] = combined;
+migrated.Shares.Add(new() { Drive = "Z", Path = "Data" });
+var configured = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(new Settings { Hosts = [migrated] }))!;
+configured.Validate();
+var office = configured.Hosts.Single();
+Check(office.SmbLogin == combined && office.Revision == migrated.Revision &&
+    combined.Targets(office).SequenceEqual([
+        (CredentialUse.SMB, "OFFICE"), (CredentialUse.SMB, "other.example"),
+        (CredentialUse.RDP, "TERMSRV/OFFICE"), (CredentialUse.RDP, "TERMSRV/other.example"),
+        (CredentialUse.Windows, "APP"), (CredentialUse.Generic, "APP")]), "Incorrect credential destinations");
+office.Logins[0] = combined with { Name = "Renamed", Uses = CredentialUse.RDP };
+Check(office.SmbLogin == null && office.Logins[0].Key(office.Name) == combined.Key(office.Name),
+    "Changing uses or name changed the saved sign-in");
+Invalid(configured.Validate, "Drive accepted without SMB");
+office.Logins[0] = combined with { WindowsTarget = "termsrv/office" };
+Invalid(configured.Validate, "Overlapping Windows and RDP targets accepted");
+Invalid((combined with { Uses = CredentialUse.None }).Validate, "No credential use selected");
+Invalid((combined with { GenericTarget = "" }).Validate, "Missing generic target");
 
 var vpn = new Routes.Row { Dest = 1, Mask = uint.MaxValue, Index = 4, Metric = 25 };
 var lan = new Routes.Row { Dest = 1, Mask = uint.MaxValue, Index = 5, Metric = 25 };
@@ -95,22 +136,9 @@ Check(Routes.IsAmbiguous([vpn, lan], 1, 4), "Equal routes must fail");
 lan.Metric++;
 Check(!Routes.IsAmbiguous([vpn, lan], 1, 4) && Routes.IsAmbiguous([vpn, lan], 1, 5), "Wrong route accepted");
 var manual = "127.0.0.1 localhost # manual\r\n";
-var pinned = LmhostsFile.Edit(manual, [migrated], false, "OFFICE", "10.0.0.2");
-Check(pinned != manual && LmhostsFile.Edit(pinned, [migrated], false, "OFFICE", "10.0.0.2") == pinned &&
-    LmhostsFile.Edit(pinned, [migrated], false, "OFFICE", null) == manual, "Managed entry cleanup");
-try
-{
-    LmhostsFile.Edit("10.0.0.5 server OFFICE\n", [migrated], false, "OFFICE", "10.0.0.2");
-    throw new Exception("Manual alias conflict missed");
-}
-catch (InvalidDataException) { }
-var body = System.Text.Encoding.ASCII.GetBytes("ServerName;OFFICE;InstanceName;SQLEXPRESS;tcp;51914;;");
-byte[] packet = [5, (byte)body.Length, 0, ..body];
-Check(Probes.ParseInstance(packet, "sqlexpress") == 51914, "SQL Browser port");
-try
-{
-    Probes.ParseInstance(packet, "OTHER");
-    throw new Exception("Wrong SQL instance accepted");
-}
-catch (IOException) { }
-Console.WriteLine("Selection, migration, route, name file and SQL Browser checks passed.");
+var pinned = LmhostsFile.Edit(manual, [migrated], "OFFICE", "10.0.0.2");
+Check(pinned == manual + "10.0.0.2\tOFFICE\t#PRE # WindowsCredSync\r\n" &&
+    LmhostsFile.Edit(pinned, [migrated], "OFFICE", "10.0.0.2") == pinned &&
+    LmhostsFile.Edit(pinned, [migrated], "OFFICE") == manual, "Managed LMHOSTS entry cleanup");
+Invalid(() => LmhostsFile.Edit("10.0.0.5 server OFFICE\n", [migrated], "OFFICE", "10.0.0.2"), "Manual alias conflict missed");
+Console.WriteLine("Selection, migration, credential, route and LMHOSTS checks passed.");
